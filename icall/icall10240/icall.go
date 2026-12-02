@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/goplus/reflectx/abi"
+	"github.com/goplus/reflectx/icall"
 )
 
 const capacity = 10240
@@ -39,7 +40,7 @@ func (p *provider) Insert(info *abi.MethodInfo) (ifn unsafe.Pointer, index int) 
 	p.used[index].Store(info)
 	p.n.Add(1)
 	fn := icall_array[index]
-	return unsafe.Pointer(reflect.ValueOf(fn).Pointer()), index
+	return icall.Entry(reflect.ValueOf(fn)), index
 }
 
 func (p *provider) Available() int {
