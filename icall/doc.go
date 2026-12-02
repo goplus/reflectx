@@ -1,3 +1,4 @@
+// Package icall provides static function entries for interface dispatch.
 package icall
 
 //go:generate icall_gen -o ./icall512/icall.go -size 512
