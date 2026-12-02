@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/goplus/reflectx/abi"
+	"github.com/goplus/reflectx/icall"
 	_ "github.com/goplus/reflectx/internal/icall512"
 )
 
@@ -22,7 +23,7 @@ type ifnValue struct {
 
 var (
 	globalIfnCached = 0
-	zeroIfn         = reflect.ValueOf(func() {}).UnsafePointer()
+	zeroIfn         = icall.Entry(reflect.ValueOf(func() {}))
 )
 
 func IcallStat() (capacity int, allocate int, available int) {
