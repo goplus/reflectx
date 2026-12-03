@@ -73,6 +73,9 @@ func (ctx *Context) NamedStructOf(pkgpath string, name string, fields []reflect.
 	return NamedTypeOf(pkgpath, name, ctx.StructOf(fields))
 }
 
+// SetTypeName renames typ in place. Use it on a writable type descriptor
+// created by NamedTypeOf or NewMethodSet. To give a compiled type a new name,
+// pass it to NamedTypeOf, which creates a separate descriptor.
 func SetTypeName(typ reflect.Type, pkgpath string, name string) {
 	setTypeName(totype(typ), pkgpath, name)
 }
