@@ -37,7 +37,7 @@ func IcallCached() int {
 }
 
 func (ctx *Context) IcallAlloc() int {
-	if ctx.generation != icallEpoch {
+	if ctx.icallEpoch != icallEpoch {
 		return 0
 	}
 	n := 0
@@ -113,13 +113,13 @@ func argsTypeSize(typ reflect.Type, offset bool) (off uintptr) {
 }
 
 func (ctx *Context) Reset() {
-	if ctx.generation == icallEpoch {
+	if ctx.icallEpoch == icallEpoch {
 		for i, list := range ctx.methodIndexList {
 			abi.Default.List()[i].Remove(list)
 		}
 	}
 	ctx.reset()
-	ctx.generation = icallEpoch
+	ctx.icallEpoch = icallEpoch
 }
 
 func (ctx *Context) registerMethod(info *abi.MethodInfo, funcID int) (ifn unsafe.Pointer, allocated bool) {
@@ -159,8 +159,8 @@ func (ctx *Context) methodAllocError(typ reflect.Type) error {
 }
 
 func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
-	if ctx.generation != icallEpoch {
-		ctx.generation = icallEpoch
+	if ctx.icallEpoch != icallEpoch {
+		ctx.icallEpoch = icallEpoch
 		ctx.methodIndexList = make(map[int][]int)
 		clear(ctx.embedLookupCache)
 	}
