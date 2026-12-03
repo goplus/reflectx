@@ -188,9 +188,6 @@ func rtypeMethodByNameX(t *rtype, name string) (m reflect.Method, ok bool) {
 //go:linkname interequal github.com/xgo-dev/llgo/runtime/internal/runtime.interequal
 func interequal(p, q unsafe.Pointer) bool
 
-//go:linkname haveIdenticalUnderlyingType reflect.haveIdenticalUnderlyingType
-func haveIdenticalUnderlyingType(T, V *rtype, cmpTags bool) bool
-
 //go:linkname closureOf reflect.closureOf
 func closureOf(ftyp *funcType) *rtype
 
@@ -607,6 +604,9 @@ func (ctx *Context) newInterface(methods []reflect.Method) reflect.Type {
 	return typ
 }
 
+// SetUnderlying updates typ in place to use the underlying type of styp.
+// Function types must both be native functions or both be Go closures.
+// A mismatch panics before typ is modified.
 func SetUnderlying(typ reflect.Type, styp reflect.Type) {
 	rt := totype(typ)
 	ort := totype(styp)
