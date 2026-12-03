@@ -80,14 +80,22 @@ func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
 		return typ
 	}
 
+	base := toStructType(totype(typ))
+	key := typ.String()
+	for _, cached := range ctx.structLookupCache[key] {
+		if matchesStructOf(cached, base, fs, fields) {
+			return cached
+		}
+	}
+
 	// reflect.StructOf may return a cached or compiler-emitted descriptor.
 	// Keep changes to the field table and equality function private.
-	st := *toStructType(totype(typ))
+	st := *base
 	st.PtrToThis_ = nil
 	st.TFlag &^= tflagExtraStar | tflagUncommon
-	st.Str_ = typ.String()
+	st.Str_ = key
+	st.Fields = append([]structField(nil), st.Fields...)
 	if embedded {
-		st.Fields = append([]structField(nil), st.Fields...)
 		var repr strings.Builder
 		repr.WriteString("struct {")
 		for i, f := range fs {
@@ -110,14 +118,10 @@ func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
 		repr.WriteString(" }")
 		st.Str_ = repr.String()
 	}
-	for _, t := range ctx.structLookupCache[st.Str_] {
-		if haveIdenticalUnderlyingType(totype(t), &st.Type, true) {
-			return t
-		}
-	}
-	if !embedded {
-		// UpdateField may mutate a blank-only clone after it is cached.
-		st.Fields = append([]structField(nil), st.Fields...)
+	if blank {
+		// Raw-memory hashing and direct interface equality include blank fields.
+		st.TFlag &^= tflagRegularMemory
+		st.Kind_ &^= abi.KindDirectIface
 	}
 	if blank && st.Equal != nil {
 		st.Equal = func(p, q unsafe.Pointer) bool {
@@ -135,8 +139,29 @@ func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
 		}
 	}
 	typ = toType(&st.Type)
-	ctx.structLookupCache[st.Str_] = append(ctx.structLookupCache[st.Str_], typ)
+	ctx.structLookupCache[key] = append(ctx.structLookupCache[key], typ)
 	return typ
+}
+
+// Compare the normalized layout with the requested embedding, without cloning it.
+func matchesStructOf(cached reflect.Type, base *structType, normalized, requested []reflect.StructField) bool {
+	st := toStructType(totype(cached))
+	if st.PkgPath_ != base.PkgPath_ || len(st.Fields) != len(base.Fields) {
+		return false
+	}
+	for i, f := range st.Fields {
+		want := base.Fields[i]
+		if f.Typ != want.Typ || f.Offset != want.Offset || f.Embedded() != requested[i].Anonymous {
+			return false
+		}
+		if f.Name_ != want.Name_ {
+			field := cached.Field(i)
+			if field.Name != normalized[i].Name || field.Tag != normalized[i].Tag {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func setFuncSignature(dst, src *funcType) {
@@ -162,9 +187,6 @@ func rtypeMethodByNameX(t *rtype, name string) (m reflect.Method, ok bool) {
 
 //go:linkname interequal github.com/xgo-dev/llgo/runtime/internal/runtime.interequal
 func interequal(p, q unsafe.Pointer) bool
-
-//go:linkname haveIdenticalUnderlyingType reflect.haveIdenticalUnderlyingType
-func haveIdenticalUnderlyingType(T, V *rtype, cmpTags bool) bool
 
 //go:linkname closureOf reflect.closureOf
 func closureOf(ftyp *funcType) *rtype
@@ -212,10 +234,11 @@ func newNamedFuncType(src *funcType, mcount, xcount int) (*rtype, []method) {
 	})).Elem()
 	c := (*abi.NamedClosureType)(unsafe.Pointer(storage.Field(0).UnsafeAddr()))
 	c.StructType = *closureOf(src).StructType()
+	c.Fields = append([]structField(nil), c.Fields...)
 	c.TFlag |= tflagNamed | tflagUncommon
 	c.PtrToThis_ = nil
 	f := &abi.ClosureFuncType{FuncType: *src, Closure: &c.StructType}
-	f.TFlag = f.TFlag&^abi.TFlagNative | abi.TFlagClosure | tflagNamed | tflagUncommon
+	f.TFlag |= abi.TFlagClosure | tflagNamed | tflagUncommon
 	f.PtrToThis_ = nil
 	c.PublicFunc = &f.FuncType
 	u := c.Uncommon()
@@ -293,7 +316,8 @@ func newType(pkg string, name string, styp reflect.Type, mcount int, xcount int)
 		st.Elem = ost.Elem
 		st.Dir = ost.Dir
 	case reflect.Func:
-		if pkg != "" || name != "" || ort.HasName() {
+		// Named native functions have inline uncommon data, not a closure pair.
+		if ort.TFlag&abi.TFlagNative == 0 && (pkg != "" || name != "" || ort.HasName()) {
 			return newNamedFuncType(ort.FuncType(), mcount, xcount)
 		}
 		tt = reflect.New(reflect.StructOf([]reflect.StructField{
@@ -367,6 +391,8 @@ func newMethodSet(styp reflect.Type, maxmfunc, maxpfunc int) reflect.Type {
 	elem := rt
 	if ft := rt.FuncType(); ft != nil {
 		if c := ft.PhysicalClosure(); c != nil {
+			// Pointer descriptors store the physical closure; reflect.Type.Elem
+			// unwraps it to the public function descriptor.
 			elem = &c.Type
 			elem.PtrToThis_ = prt
 		}
@@ -578,6 +604,9 @@ func (ctx *Context) newInterface(methods []reflect.Method) reflect.Type {
 	return typ
 }
 
+// SetUnderlying updates typ in place to use the underlying type of styp.
+// Function types must both be native functions or both be Go closures.
+// A mismatch panics before typ is modified.
 func SetUnderlying(typ reflect.Type, styp reflect.Type) {
 	rt := totype(typ)
 	ort := totype(styp)
@@ -620,10 +649,16 @@ func SetUnderlying(typ reflect.Type, styp reflect.Type) {
 	case reflect.Func:
 		st := (*funcType)(unsafe.Pointer(rt))
 		ost := (*funcType)(unsafe.Pointer(ort))
+		if (st.TFlag^ost.TFlag)&abi.TFlagNative != 0 {
+			panic("reflectx: SetUnderlying cannot change between native and Go function layouts")
+		}
 		setFuncSignature(st, ost)
+		if st.TFlag&abi.TFlagNative != 0 {
+			st.TFlag = st.TFlag&^abi.TFlagDirectGoCallback | ost.TFlag&abi.TFlagDirectGoCallback
+		}
 		if c := st.PhysicalClosure(); c != nil {
 			source := closureOf(ost).StructType()
-			c.Fields = source.Fields
+			c.Fields = append([]structField(nil), source.Fields...)
 			c.TFlag = c.TFlag&^abi.TFlagVariadic | source.TFlag&abi.TFlagVariadic
 		}
 	}

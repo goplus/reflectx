@@ -180,7 +180,9 @@ const (
 
 	// TFlagClosure marks closure storage and its linked function descriptor.
 	TFlagClosure TFlag = 1 << 5
-	TFlagNative  TFlag = 1 << 6
+	// On native functions the closure bit instead denotes direct Go callback eligibility.
+	TFlagDirectGoCallback       = TFlagClosure
+	TFlagNative           TFlag = 1 << 6
 
 	// TFlagGCMaskOnDemand means that the GC pointer bitmask will be
 	// computed on demand at runtime instead of being precomputed at
