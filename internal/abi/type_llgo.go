@@ -178,7 +178,7 @@ const (
 	// TFlagVariadic means a funcType with variadic parameters
 	TFlagVariadic TFlag = 1 << 4
 
-	// TFflagClosure means the structType is a closure
+	// TFlagClosure marks closure storage and its linked function descriptor.
 	TFlagClosure TFlag = 1 << 5
 	TFlagNative  TFlag = 1 << 6
 
@@ -344,6 +344,9 @@ func (t *FuncType) PhysicalClosure() *StructType {
 
 // PublicFuncType returns the function signature represented by a closure.
 func (t *StructType) PublicFuncType() *FuncType {
+	if !t.IsClosure() {
+		return nil
+	}
 	if t.HasName() {
 		return (*NamedClosureType)(unsafe.Pointer(t)).PublicFunc
 	}

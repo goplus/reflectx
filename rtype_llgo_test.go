@@ -93,3 +93,31 @@ func TestLLGOStructOfEmbeddedAndBlank(t *testing.T) {
 		t.Fatal("blank fields affected equality")
 	}
 }
+
+func TestLLGOBlankFieldTableIsolation(t *testing.T) {
+	type original int
+	type replacement int
+	from, to := reflect.TypeOf(original(0)), reflect.TypeOf(replacement(0))
+	fields := []reflect.StructField{
+		{Name: "_", PkgPath: "p", Type: reflect.TypeOf(0)},
+		{Name: "Value", Type: from},
+	}
+	plain := reflect.StructOf(fields)
+	typ := NewContext().StructOf(fields)
+	UpdateField(typ, map[reflect.Type]reflect.Type{from: to})
+	if got := typ.Field(1).Type; got != to {
+		t.Fatalf("updated field type = %v, want %v", got, to)
+	}
+	if got := plain.Field(1).Type; got != from {
+		t.Fatalf("reflect.StructOf field type changed to %v, want %v", got, from)
+	}
+}
+
+func TestLLGOPublicFuncTypeOfOrdinaryStruct(t *testing.T) {
+	type ordinary struct{ F func() }
+	for _, typ := range []reflect.Type{reflect.TypeOf(ordinary{}), reflect.TypeOf(struct{ F func() }{})} {
+		if toStructType(totype(typ)).PublicFuncType() != nil {
+			t.Errorf("PublicFuncType(%v) returned a function", typ)
+		}
+	}
+}

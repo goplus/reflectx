@@ -11,6 +11,18 @@ import (
 	"unsafe"
 )
 
+const (
+	// tflagIfaceFuncval marks uncommon method Ifn values as MakeFunc
+	// funcvals (*makeFuncImpl). Bit 6 is unused by Go's abi.TFlag
+	// (1<<5 is TFlagDirectIface on Go 1.26+).
+	tflagIfaceFuncval tflag = 1 << 6
+	// tflagUserMethod marks types whose method set was installed by
+	// reflectx (SetMethodSet). Type.Method then sets flagIndir so
+	// MakeFunc funcvals are called correctly. Bit 7 is unused by Go's
+	// abi.TFlag.
+	tflagUserMethod tflag = 1 << 7
+)
+
 func funcTypeIn(t *funcType) []*rtype {
 	return t.InSlice()
 }

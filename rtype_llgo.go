@@ -115,6 +115,10 @@ func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
 			return t
 		}
 	}
+	if !embedded {
+		// UpdateField may mutate a blank-only clone after it is cached.
+		st.Fields = append([]structField(nil), st.Fields...)
+	}
 	if blank && st.Equal != nil {
 		st.Equal = func(p, q unsafe.Pointer) bool {
 			for _, ft := range st.Fields {
