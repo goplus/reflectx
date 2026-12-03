@@ -258,10 +258,22 @@ func (ctx *Context) SetRawMethods(styp reflect.Type, methods []Method) error {
 }
 
 // SetRawMethodsWithIcallKeys is [Context.SetRawMethods] with optional sharing
-// of interface-call slots within this context. keys is indexed by position in
-// methods. For methods with FuncId zero, equal non-nil keys identify
-// interchangeable implementations with compatible receiver layouts.
-// Keys must be comparable. [Context.Reset] releases the shared slots.
+// of interface-call slots within this context. Each entry in keys maps a method
+// index to a comparable key. Methods with FuncId zero can share a slot when
+// their non-nil keys, signatures, and receiver representations match.
+//
+// Interface calls through a shared slot run the first registered Method.Func
+// with the receiver viewed as the first registration's receiver type. Equal
+// keys assert that this implementation works for every such receiver. Every
+// read, write, or copy through that type must be valid for all of them,
+// including the offsets and pointer layout of the fields it accesses. Omit the
+// key or use nil when behavior depends on the concrete outer type or on
+// different captured state.
+//
+// [Context.Reset] releases this context's slots and [ResetAll] releases slots
+// across contexts. Rebuild affected method sets before calling through them
+// again. The llgo and goplus.ifacefuncval backends validate the keys and use
+// their regular method entries without allocating slots.
 func (ctx *Context) SetRawMethodsWithIcallKeys(styp reflect.Type, methods []Method, keys map[int]any) error {
 	for i, key := range keys {
 		if i < 0 || i >= len(methods) {

@@ -133,16 +133,24 @@ func TestLocalIcallKeysByMethodIndex(t *testing.T) {
 	sig := reflect.TypeOf(func() int { return 0 })
 	methods := []reflectx.Method{
 		reflectx.MakeMethod("First", "main", true, sig, nil),
-		reflectx.MakeMethod("Second", "main", true, sig, func([]reflect.Value) []reflect.Value {
-			return []reflect.Value{reflect.ValueOf(42)}
-		}),
+		reflectx.MakeMethod("Second", "main", true, sig, nil),
 	}
+	var calledRegistration int
+	var receiverType, firstReceiverType reflect.Type
 	for i, name := range []string{"IndexOne", "IndexTwo"} {
 		// Each First has its own implementation; only Second may share a slot.
 		n := i
 		methods[0].Func = func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.ValueOf(n)} }
+		methods[1].Func = func(args []reflect.Value) []reflect.Value {
+			calledRegistration = n
+			receiverType = args[0].Type()
+			return []reflect.Value{reflect.ValueOf(42)}
+		}
 		styp := ctx.NamedStructOf("main", name, nil)
 		typ := ctx.NewMethodSet(styp, 0, 2)
+		if i == 0 {
+			firstReceiverType = reflect.PointerTo(typ)
+		}
 		if err := ctx.SetRawMethodsWithIcallKeys(typ, methods, map[int]any{1: "Second"}); err != nil {
 			t.Fatal(err)
 		}
@@ -150,8 +158,12 @@ func TestLocalIcallKeysByMethodIndex(t *testing.T) {
 			First() int
 			Second() int
 		})
+		calledRegistration, receiverType = -1, nil
 		if v.First() != i || v.Second() != 42 {
 			t.Fatalf("incorrect method dispatch for %s", name)
+		}
+		if calledRegistration != 0 || receiverType != firstReceiverType {
+			t.Fatalf("%s.Second used registration %d and receiver %v, want 0 and %v", name, calledRegistration, receiverType, firstReceiverType)
 		}
 	}
 	if got := ctx.IcallAlloc(); got != 3 {
