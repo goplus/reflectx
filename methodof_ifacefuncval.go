@@ -43,7 +43,7 @@ func (ctx *Context) Reset() {
 	ctx.reset()
 }
 
-func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool, _ map[int]any) error {
 	ptyp, ms, pms, onePtr, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err

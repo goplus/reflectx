@@ -193,6 +193,7 @@ func (ctx *Context) StructToMethodSet(styp reflect.Type) reflect.Type {
 	if len(ms) == 0 {
 		return styp
 	}
+	ctx.syncIcallGeneration()
 	if typ, ok := ctx.embedLookupCache[styp]; ok {
 		return typ
 	}
@@ -206,7 +207,7 @@ func (ctx *Context) StructToMethodSet(styp reflect.Type) reflect.Type {
 		methods = append(methods, m)
 	}
 	typ := newMethodSet(styp, mcout, pcount)
-	err := ctx.setMethodSet(typ, methods, true)
+	err := ctx.setMethodSet(typ, methods, true, nil)
 	if err != nil {
 		log.Panicln("error loadMethods", err)
 	}
@@ -253,7 +254,24 @@ func SetMethodSet(styp reflect.Type, methods []Method, extractStructEmbed bool) 
 //
 // The caller must ensure that methods are sorted by Name and contain the complete method set.
 func (ctx *Context) SetRawMethods(styp reflect.Type, methods []Method) error {
-	return ctx.setMethodSet(styp, methods, false)
+	return ctx.setMethodSet(styp, methods, false, nil)
+}
+
+// SetRawMethodsWithIcallKeys is [Context.SetRawMethods] with optional sharing
+// of interface-call slots within this context. keys is indexed by position in
+// methods. For methods with FuncId zero, equal non-nil keys identify
+// interchangeable implementations with compatible receiver layouts.
+// Keys must be comparable. [Context.Reset] releases the shared slots.
+func (ctx *Context) SetRawMethodsWithIcallKeys(styp reflect.Type, methods []Method, keys map[int]any) error {
+	for i, key := range keys {
+		if i < 0 || i >= len(methods) {
+			return fmt.Errorf("icall key index %d out of range for %d methods", i, len(methods))
+		}
+		if key != nil && !reflect.ValueOf(key).Comparable() {
+			return fmt.Errorf("icall key for method %s is not comparable", methods[i].Name)
+		}
+	}
+	return ctx.setMethodSet(styp, methods, false, keys)
 }
 
 func (ctx *Context) SetMethodSet(styp reflect.Type, methods []Method, extractStructEmbed bool) error {
@@ -273,7 +291,7 @@ func (ctx *Context) SetMethodSet(styp reflect.Type, methods []Method, extractStr
 			methods = append(methods, m)
 		}
 	}
-	return ctx.setMethodSet(styp, methods, true)
+	return ctx.setMethodSet(styp, methods, true, nil)
 }
 
 func MakeEmptyInterface(pkgpath string, name string) reflect.Type {

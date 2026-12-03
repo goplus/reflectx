@@ -21,8 +21,22 @@ type ifnValue struct {
 	pmethod method
 }
 
+type localIcallKey struct {
+	method                    any
+	signature                 reflect.Type
+	pointer, indirect, onePtr bool
+}
+
+type icallState struct {
+	generation     uint64
+	ownedSlots     map[int][]int // provider index to slot indices
+	sharedEntries  map[localIcallKey]unsafe.Pointer
+	nAllocateError int
+}
+
 var (
 	globalIfnCached = 0
+	icallGeneration uint64
 	zeroIfn         = icall.Entry(reflect.ValueOf(func() {}))
 )
 
@@ -36,8 +50,11 @@ func IcallCached() int {
 }
 
 func (ctx *Context) IcallAlloc() int {
+	if ctx.generation != icallGeneration {
+		return 0
+	}
 	n := 0
-	for _, list := range ctx.methodIndexList {
+	for _, list := range ctx.ownedSlots {
 		n += len(list)
 	}
 	return n
@@ -45,6 +62,7 @@ func (ctx *Context) IcallAlloc() int {
 
 func resetAll() {
 	abi.Default.Clear()
+	icallGeneration++
 	globalIfnCached = 0
 	globalMethodCache = make(map[int]*ifnValue)
 	globalPtfnCache = make(map[ptfnKey]textOff)
@@ -108,30 +126,66 @@ func argsTypeSize(typ reflect.Type, offset bool) (off uintptr) {
 }
 
 func (ctx *Context) Reset() {
-	for i, list := range ctx.methodIndexList {
-		abi.Default.List()[i].Remove(list)
+	if ctx.generation == icallGeneration {
+		for i, list := range ctx.ownedSlots {
+			abi.Default.List()[i].Remove(list)
+		}
 	}
+	ctx.icallState = icallState{generation: icallGeneration}
 	ctx.reset()
 }
 
-func (ctx *Context) registerMethod(info *abi.MethodInfo, funcID int) (ifn unsafe.Pointer, allocated bool) {
+// ResetAll can invalidate both owned slots and method sets that point to them.
+func (ctx *Context) syncIcallGeneration() {
+	if ctx.generation != icallGeneration {
+		ctx.icallState = icallState{generation: icallGeneration}
+		clear(ctx.embedLookupCache)
+	}
+}
+
+// The provider can retain its copy after setMethodSet moves to the next receiver.
+func (ctx *Context) allocIcall(info abi.MethodInfo, funcID int) unsafe.Pointer {
 	for i, mp := range abi.Default.List() {
 		if mp.Available() == 0 {
 			continue
 		}
-		ifn, mindex := mp.Insert(info)
+		ifn, mindex := mp.Insert(&info)
 		if mindex == -1 {
 			continue
 		}
 		if funcID == 0 {
-			ctx.methodIndexList[i] = append(ctx.methodIndexList[i], mindex)
+			if ctx.ownedSlots == nil {
+				ctx.ownedSlots = make(map[int][]int)
+			}
+			ctx.ownedSlots[i] = append(ctx.ownedSlots[i], mindex)
 		} else {
 			globalIfnCached++
 		}
-		return ifn, true
+		return ifn
 	}
 	ctx.nAllocateError++
-	return
+	return nil
+}
+
+func (ctx *Context) icallEntry(m Method, info *abi.MethodInfo, methodKey any) unsafe.Pointer {
+	if m.FuncId != 0 || methodKey == nil {
+		return ctx.allocIcall(*info, m.FuncId)
+	}
+	key := localIcallKey{
+		method: methodKey, signature: m.Type,
+		pointer: info.Pointer, indirect: info.Indirect, onePtr: info.OnePtr,
+	}
+	if entry := ctx.sharedEntries[key]; entry != nil {
+		return entry
+	}
+	entry := ctx.allocIcall(*info, 0)
+	if entry != nil {
+		if ctx.sharedEntries == nil {
+			ctx.sharedEntries = make(map[localIcallKey]unsafe.Pointer)
+		}
+		ctx.sharedEntries[key] = entry
+	}
+	return entry
 }
 
 func (ctx *Context) methodAllocError(typ reflect.Type) error {
@@ -150,7 +204,8 @@ func (ctx *Context) methodAllocError(typ reflect.Type) error {
 	return err
 }
 
-func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool, keys map[int]any) error {
+	ctx.syncIcallGeneration()
 	ptyp, ms, pms, onePtr, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err
@@ -176,16 +231,14 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 		}
 		mname := resolveReflectName(nm)
 		mfn, inTyp, outTyp, mtyp, tfn, ptfn := createMethod(typ, ptyp, m, index)
-		isz := inTypeSize(inTyp)
-		osz := outTypeSize(outTyp)
-		pinfo := &abi.MethodInfo{
+		info := abi.MethodInfo{
 			Type:     typ,
 			Func:     mfn,
 			Call:     m.Func,
 			InTyp:    inTyp,
 			OutTyp:   outTyp,
-			InSize:   isz,
-			OutSize:  osz,
+			InSize:   inTypeSize(inTyp),
+			OutSize:  outTypeSize(outTyp),
 			Pointer:  true,
 			Indirect: !m.Pointer,
 			Variadic: m.Type.IsVariadic(),
@@ -197,7 +250,7 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 		var pifn unsafe.Pointer = zeroIfn
 		hasIfn := ctx.hasImethod(typ, m)
 		if hasIfn {
-			pifn, _ = ctx.registerMethod(pinfo, m.FuncId)
+			pifn = ctx.icallEntry(m, &info, keys[i])
 		}
 		pms[i].Ifn = resolveReflectText(pifn)
 		if m.FuncId > 0 {
@@ -205,20 +258,9 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 		}
 		if !m.Pointer {
 			ifn := pifn
-			hasIfn = hasIfn && onePtr
-			if hasIfn {
-				info := &abi.MethodInfo{
-					Type:     typ,
-					Func:     mfn,
-					Call:     m.Func,
-					InTyp:    inTyp,
-					OutTyp:   outTyp,
-					InSize:   isz,
-					OutSize:  osz,
-					Variadic: m.Type.IsVariadic(),
-					OnePtr:   onePtr,
-				}
-				ifn, _ = ctx.registerMethod(info, m.FuncId)
+			if hasIfn && onePtr {
+				info.Pointer, info.Indirect = false, false
+				ifn = ctx.icallEntry(m, &info, keys[i])
 			}
 			ms[index].Name = mname
 			ms[index].Mtyp = mtyp

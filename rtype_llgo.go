@@ -469,7 +469,7 @@ var (
 	zeroIfn = reflect.ValueOf(func() {}).UnsafePointer()
 )
 
-func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool, _ map[int]any) error {
 	ptyp, ms, pms, _, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err
