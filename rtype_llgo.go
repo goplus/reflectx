@@ -15,17 +15,15 @@ import (
 )
 
 func NamedTypeOf(pkgpath string, name string, from reflect.Type) reflect.Type {
-	if from.Kind() == reflect.Func {
-		from = toType(closureOf(totype(from).FuncType()))
-	}
 	rt, _ := newType(pkgpath, name, from, 0, 0)
 	setTypeName(rt, pkgpath, name)
 	if pkgpath != "" || name != "" {
 		rt.Hash = dynamicNamedTypeHash(pkgpath, name)
 	}
-	if rt.IsClosure() {
-		ft := toFuncType(rt.StructType())
-		rt = &ft.Type
+	if ft := rt.FuncType(); ft != nil {
+		if c := ft.PhysicalClosure(); c != nil {
+			c.Hash = rt.Hash
+		}
 	}
 	return toType(rt)
 }
@@ -41,6 +39,12 @@ func setTypeName(t *rtype, pkgpath string, name string) {
 	}
 	t.TFlag = (t.TFlag & ^tflagExtraStar) | tflagNamed
 	t.Str_ = name
+	if ft := t.FuncType(); ft != nil {
+		if c := ft.PhysicalClosure(); c != nil {
+			c.Str_ = name
+			c.TFlag &^= tflagExtraStar
+		}
+	}
 	if t.TFlag&tflagUncommon == tflagUncommon {
 		t.Uncommon().PkgPath_ = pkgpath
 	}
@@ -57,52 +61,64 @@ func setTypeName(t *rtype, pkgpath string, name string) {
 }
 
 func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
-	var anonymous []int
-	underscore := make(map[int]string)
-	var underscoreCount int
-	fs := make([]reflect.StructField, len(fields))
-	for i := 0; i < len(fields); i++ {
-		f := fields[i]
+	fs := append([]reflect.StructField(nil), fields...)
+	var embedded, blank bool
+	for i := range fs {
+		f := &fs[i]
 		if f.Anonymous {
-			anonymous = append(anonymous, i)
-			f.Anonymous = false
+			embedded = true
+			f.Anonymous = false // reflectx handles method promotion separately.
 			if f.Name == "" {
 				f.Name = typeName(f.Type)
 			}
 		} else if f.Name == "_" {
-			if underscoreCount > 0 {
-				underscore[i] = f.Name
-				f.Name = "_gop_underscore_" + strconv.Itoa(i)
-			}
-			underscoreCount++
+			blank = true
 		}
-		fs[i] = f
 	}
-	typ := reflect.StructOf(fs)
-	rt := totype(typ)
-	st := toStructType(rt)
-	for _, i := range anonymous {
-		setEmbedded(&st.Fields[i])
+	typ := reflect.StructOf(fs) // llgo accepts repeated blank names.
+	if !embedded && !blank {
+		return typ
 	}
-	for i, n := range underscore {
-		st.Fields[i].Name_ = n
-	}
-	str := typ.String()
-	if ts, ok := ctx.structLookupCache[str]; ok {
-		for _, t := range ts {
-			if haveIdenticalType(totype(t), totype(typ), true) {
-				return t
+
+	// reflect.StructOf may return a cached or compiler-emitted descriptor.
+	// Keep changes to the field table and equality function private.
+	st := *toStructType(totype(typ))
+	st.PtrToThis_ = nil
+	st.TFlag &^= tflagExtraStar | tflagUncommon
+	st.Str_ = typ.String()
+	if embedded {
+		st.Fields = append([]structField(nil), st.Fields...)
+		var repr strings.Builder
+		repr.WriteString("struct {")
+		for i, f := range fs {
+			if i > 0 {
+				repr.WriteByte(';')
+			}
+			repr.WriteByte(' ')
+			if fields[i].Anonymous {
+				st.Fields[i].Name_ = unsafe.StringData(abi.EncodeStructFieldName(f.Name, string(f.Tag), f.IsExported(), true))
+			} else {
+				repr.WriteString(f.Name)
+				repr.WriteByte(' ')
+			}
+			repr.WriteString(f.Type.String())
+			if f.Tag != "" {
+				repr.WriteByte(' ')
+				repr.WriteString(strconv.Quote(string(f.Tag)))
 			}
 		}
-		ts = append(ts, typ)
-	} else {
-		ctx.structLookupCache[str] = []reflect.Type{typ}
+		repr.WriteString(" }")
+		st.Str_ = repr.String()
 	}
-	// fix equal for blank fields and uncomparable type
-	if rt.Equal != nil && underscoreCount > 0 {
-		rt.Equal = func(p, q unsafe.Pointer) bool {
-			for i, ft := range st.Fields {
-				if fields[i].Name == "_" {
+	for _, t := range ctx.structLookupCache[st.Str_] {
+		if haveIdenticalUnderlyingType(totype(t), &st.Type, true) {
+			return t
+		}
+	}
+	if blank && st.Equal != nil {
+		st.Equal = func(p, q unsafe.Pointer) bool {
+			for _, ft := range st.Fields {
+				if ft.Blank() {
 					continue
 				}
 				pi := add(p, ft.Offset, "&x.field safe")
@@ -114,15 +130,16 @@ func (ctx *Context) StructOf(fields []reflect.StructField) reflect.Type {
 			return true
 		}
 	}
-
-	if rt.TFlag == 0 && isRegularMemory(typ) {
-		rt.TFlag |= tflagRegularMemory
-	}
+	typ = toType(&st.Type)
+	ctx.structLookupCache[st.Str_] = append(ctx.structLookupCache[st.Str_], typ)
 	return typ
 }
 
-func setEmbedded(f *structField) {
-	f.Embedded_ = true
+func setFuncSignature(dst, src *funcType) {
+	header := dst.Type
+	*dst = *src
+	dst.Type = header
+	dst.TFlag = dst.TFlag&^abi.TFlagVariadic | src.TFlag&abi.TFlagVariadic
 }
 
 func rtypeMethodByNameX(t *rtype, name string) (m reflect.Method, ok bool) {
@@ -142,14 +159,11 @@ func rtypeMethodByNameX(t *rtype, name string) (m reflect.Method, ok bool) {
 //go:linkname interequal github.com/xgo-dev/llgo/runtime/internal/runtime.interequal
 func interequal(p, q unsafe.Pointer) bool
 
-//go:linkname haveIdenticalType reflect.haveIdenticalType
-func haveIdenticalType(T, V *rtype, cmpTags bool) bool
+//go:linkname haveIdenticalUnderlyingType reflect.haveIdenticalUnderlyingType
+func haveIdenticalUnderlyingType(T, V *rtype, cmpTags bool) bool
 
 //go:linkname closureOf reflect.closureOf
 func closureOf(ftyp *funcType) *rtype
-
-//go:linkname toFuncType reflect.toFuncType
-func toFuncType(ftyp *structType) *funcType
 
 func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	if reflect.Kind(t.Kind()) == reflect.Interface {
@@ -163,13 +177,15 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	m.Name = p.Name()
 	fl := flag(reflect.Func)
 	ft := p.Mtyp_
-	in := make([]reflect.Type, 1+len(ft.In))
+	fin := ft.In()
+	in := make([]reflect.Type, 1+len(fin))
 	in[0] = toType(t)
-	for i, arg := range ft.In {
+	for i, arg := range fin {
 		in[i+1] = toType(arg)
 	}
-	out := make([]reflect.Type, len(ft.Out))
-	for i, ret := range ft.Out {
+	fout := ft.Out()
+	out := make([]reflect.Type, len(fout))
+	for i, ret := range fout {
 		out[i] = toType(ret)
 	}
 	mt := reflect.FuncOf(in, out, ft.Variadic())
@@ -182,6 +198,25 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	m.Func = toValue(Value{closureOf(mtfn), unsafe.Pointer(fv), fl | flagIndir})
 	m.Index = index
 	return m
+}
+
+func newNamedFuncType(src *funcType, mcount, xcount int) (*rtype, []method) {
+	storage := reflect.New(reflect.StructOf([]reflect.StructField{
+		{Name: "S", Type: reflect.TypeOf(abi.NamedClosureType{})},
+		{Name: "U", Type: reflect.TypeOf(uncommonType{})},
+		{Name: "M", Type: reflect.ArrayOf(mcount, reflect.TypeOf(method{}))},
+	})).Elem()
+	c := (*abi.NamedClosureType)(unsafe.Pointer(storage.Field(0).UnsafeAddr()))
+	c.StructType = *closureOf(src).StructType()
+	c.TFlag |= tflagNamed | tflagUncommon
+	c.PtrToThis_ = nil
+	f := &abi.ClosureFuncType{FuncType: *src, Closure: &c.StructType}
+	f.TFlag = f.TFlag&^abi.TFlagNative | abi.TFlagClosure | tflagNamed | tflagUncommon
+	f.PtrToThis_ = nil
+	c.PublicFunc = &f.FuncType
+	u := c.Uncommon()
+	u.Mcount, u.Xcount, u.Moff = uint16(mcount), uint16(xcount), uint32(unsafe.Sizeof(*u))
+	return &f.Type, storage.Field(2).Slice(0, mcount).Interface().([]method)
 }
 
 func newType(pkg string, name string, styp reflect.Type, mcount int, xcount int) (*rtype, []method) {
@@ -254,6 +289,9 @@ func newType(pkg string, name string, styp reflect.Type, mcount int, xcount int)
 		st.Elem = ost.Elem
 		st.Dir = ost.Dir
 	case reflect.Func:
+		if pkg != "" || name != "" || ort.HasName() {
+			return newNamedFuncType(ort.FuncType(), mcount, xcount)
+		}
 		tt = reflect.New(reflect.StructOf([]reflect.StructField{
 			{Name: "S", Type: reflect.TypeOf(funcType{})},
 			{Name: "U", Type: reflect.TypeOf(uncommonType{})},
@@ -261,8 +299,7 @@ func newType(pkg string, name string, styp reflect.Type, mcount int, xcount int)
 		}))
 		st := (*funcType)(unsafe.Pointer(tt.Elem().Field(0).UnsafeAddr()))
 		ost := (*funcType)(unsafe.Pointer(ort))
-		st.In = ost.In
-		st.Out = ost.Out
+		setFuncSignature(st, ost)
 	case reflect.Map:
 		tt = reflect.New(reflect.StructOf([]reflect.StructField{
 			{Name: "S", Type: reflect.TypeOf(mapType{})},
@@ -323,7 +360,14 @@ func newMethodSet(styp reflect.Type, maxmfunc, maxpfunc int) reflect.Type {
 	rt, _ := newType("", "", styp, maxmfunc, 0)
 	prt, _ := newType("", "", reflect.PtrTo(styp), maxpfunc, 0)
 	rt.PtrToThis_ = prt
-	(*ptrType)(unsafe.Pointer(prt)).Elem = rt
+	elem := rt
+	if ft := rt.FuncType(); ft != nil {
+		if c := ft.PhysicalClosure(); c != nil {
+			elem = &c.Type
+			elem.PtrToThis_ = prt
+		}
+	}
+	(*ptrType)(unsafe.Pointer(prt)).Elem = elem
 	setTypeName(rt, styp.PkgPath(), styp.Name())
 	// Adding method storage preserves type identity, including hashes already
 	// derived for named functions and their pointer descriptors.
@@ -572,15 +616,12 @@ func SetUnderlying(typ reflect.Type, styp reflect.Type) {
 	case reflect.Func:
 		st := (*funcType)(unsafe.Pointer(rt))
 		ost := (*funcType)(unsafe.Pointer(ort))
-		st.In = ost.In
-		st.Out = ost.Out
-		// delete named closure entry from namedFuncMap by matching its runtime func type
-		namedFuncTypes.Lock()
-		if t, ok := namedFuncTypes.closures[st]; ok {
-			delete(namedFuncTypes.closures, st)
-			delete(namedFuncTypes.funcs, t)
+		setFuncSignature(st, ost)
+		if c := st.PhysicalClosure(); c != nil {
+			source := closureOf(ost).StructType()
+			c.Fields = source.Fields
+			c.TFlag = c.TFlag&^abi.TFlagVariadic | source.TFlag&abi.TFlagVariadic
 		}
-		namedFuncTypes.Unlock()
 	}
 	rt.Size_ = ort.Size_
 	rt.TFlag |= tflagUncommon | tflagNamed
@@ -594,16 +635,6 @@ func SetUnderlying(typ reflect.Type, styp reflect.Type) {
 	if isRegularMemory(typ) {
 		rt.TFlag |= tflagRegularMemory
 	}
-}
-
-// Use typed maps: LLGo's sync.Map compatibility implementation performs linear
-// searches. Both directions must identify the same canonical descriptor pair.
-//
-//go:linkname namedFuncTypes reflect.namedFuncTypes
-var namedFuncTypes struct {
-	sync.Mutex
-	funcs    map[*abi.StructType]*abi.FuncType
-	closures map[*abi.FuncType]*abi.StructType
 }
 
 // icall stat
