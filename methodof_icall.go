@@ -23,6 +23,7 @@ type ifnValue struct {
 
 var (
 	globalIfnCached = 0
+	icallEpoch      uint64
 	zeroIfn         = icall.Entry(reflect.ValueOf(func() {}))
 )
 
@@ -36,6 +37,9 @@ func IcallCached() int {
 }
 
 func (ctx *Context) IcallAlloc() int {
+	if ctx.generation != icallEpoch {
+		return 0
+	}
 	n := 0
 	for _, list := range ctx.methodIndexList {
 		n += len(list)
@@ -45,6 +49,7 @@ func (ctx *Context) IcallAlloc() int {
 
 func resetAll() {
 	abi.Default.Clear()
+	icallEpoch++
 	globalIfnCached = 0
 	globalMethodCache = make(map[int]*ifnValue)
 	globalPtfnCache = make(map[ptfnKey]textOff)
@@ -108,10 +113,13 @@ func argsTypeSize(typ reflect.Type, offset bool) (off uintptr) {
 }
 
 func (ctx *Context) Reset() {
-	for i, list := range ctx.methodIndexList {
-		abi.Default.List()[i].Remove(list)
+	if ctx.generation == icallEpoch {
+		for i, list := range ctx.methodIndexList {
+			abi.Default.List()[i].Remove(list)
+		}
 	}
 	ctx.reset()
+	ctx.generation = icallEpoch
 }
 
 func (ctx *Context) registerMethod(info *abi.MethodInfo, funcID int) (ifn unsafe.Pointer, allocated bool) {
@@ -151,6 +159,11 @@ func (ctx *Context) methodAllocError(typ reflect.Type) error {
 }
 
 func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+	if ctx.generation != icallEpoch {
+		ctx.generation = icallEpoch
+		ctx.methodIndexList = make(map[int][]int)
+		clear(ctx.embedLookupCache)
+	}
 	ptyp, ms, pms, onePtr, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err

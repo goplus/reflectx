@@ -13,6 +13,7 @@ var (
 var Default *Context = NewContext()
 
 type Context struct {
+	generation          uint64
 	embedLookupCache    map[reflect.Type]reflect.Type
 	structLookupCache   map[string][]reflect.Type
 	interfceLookupCache map[string]reflect.Type
