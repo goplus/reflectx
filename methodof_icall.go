@@ -23,7 +23,9 @@ type ifnValue struct {
 
 var (
 	globalIfnCached = 0
-	zeroIfn         = icall.Entry(reflect.ValueOf(func() {}))
+	// icallEpoch advances only in resetAll and identifies the current abi.Default generation.
+	icallEpoch uint64
+	zeroIfn    = icall.Entry(reflect.ValueOf(func() {}))
 )
 
 func IcallStat() (capacity int, allocate int, available int) {
@@ -36,6 +38,9 @@ func IcallCached() int {
 }
 
 func (ctx *Context) IcallAlloc() int {
+	if ctx.icallEpoch != icallEpoch {
+		return 0
+	}
 	n := 0
 	for _, list := range ctx.methodIndexList {
 		n += len(list)
@@ -43,8 +48,11 @@ func (ctx *Context) IcallAlloc() int {
 	return n
 }
 
+// resetAll clears the global icall state and invalidates all existing Context values.
+// They rebuild their icall-only state when used after the reset.
 func resetAll() {
 	abi.Default.Clear()
+	icallEpoch++
 	globalIfnCached = 0
 	globalMethodCache = make(map[int]*ifnValue)
 	globalPtfnCache = make(map[ptfnKey]textOff)
@@ -108,10 +116,13 @@ func argsTypeSize(typ reflect.Type, offset bool) (off uintptr) {
 }
 
 func (ctx *Context) Reset() {
-	for i, list := range ctx.methodIndexList {
-		abi.Default.List()[i].Remove(list)
+	if ctx.icallEpoch == icallEpoch {
+		for i, list := range ctx.methodIndexList {
+			abi.Default.List()[i].Remove(list)
+		}
 	}
 	ctx.reset()
+	ctx.icallEpoch = icallEpoch
 }
 
 func (ctx *Context) registerMethod(info *abi.MethodInfo, local bool) (ifn unsafe.Pointer, allocated bool) {
@@ -150,7 +161,19 @@ func (ctx *Context) methodAllocError(typ reflect.Type) error {
 	return err
 }
 
+func (ctx *Context) syncIcallEpoch() {
+	if ctx.icallEpoch != icallEpoch {
+		ctx.icallEpoch = icallEpoch
+		// ResetAll already freed these slots; their indices may now belong to another context.
+		clear(ctx.methodIndexList)
+		clear(ctx.methodCache)
+		clear(ctx.embedLookupCache)
+		ctx.nAllocateError = 0
+	}
+}
+
 func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+	ctx.syncIcallEpoch()
 	ptyp, ms, pms, onePtr, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err

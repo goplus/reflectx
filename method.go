@@ -193,6 +193,7 @@ func (ctx *Context) StructToMethodSet(styp reflect.Type) reflect.Type {
 	if len(ms) == 0 {
 		return styp
 	}
+	ctx.syncIcallEpoch()
 	if typ, ok := ctx.embedLookupCache[styp]; ok {
 		return typ
 	}

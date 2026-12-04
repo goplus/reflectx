@@ -366,6 +366,8 @@ func newType(pkg string, name string, styp reflect.Type, mcount int, xcount int)
 	return rt, tt.Elem().Field(2).Slice(0, mcount).Interface().([]method)
 }
 
+func (ctx *Context) syncIcallEpoch() {}
+
 func (ctx *Context) Reset() {
 	ctx.reset()
 }

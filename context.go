@@ -13,6 +13,9 @@ var (
 var Default *Context = NewContext()
 
 type Context struct {
+	// icallEpoch identifies the abi.Default generation that owns the icall-only
+	// methodIndexList, methodCache, embedLookupCache, and nAllocateError state.
+	icallEpoch          uint64
 	embedLookupCache    map[reflect.Type]reflect.Type
 	structLookupCache   map[string][]reflect.Type
 	interfceLookupCache map[string]reflect.Type
