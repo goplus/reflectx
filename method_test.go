@@ -1824,6 +1824,51 @@ func TestEmbedPtrMethodsAndAllocError(t *testing.T) {
 	if _, ok := saw.(*reflectx.AllocError); !ok {
 		t.Fatalf("got %T %v", saw, saw)
 	}
+	reflectx.ResetAll()
+	typ = ctx.NewMethodSet(tyInt, 0, 1)
+	m := reflectx.MakeMethod("Recovered", "main", true, reflect.TypeOf(func() {}),
+		func([]reflect.Value) []reflect.Value { return nil })
+	if err := ctx.SetRawMethods(typ, []reflectx.Method{m}); err != nil {
+		t.Fatalf("register after ResetAll: %v", err)
+	}
+
+}
+
+func TestResetAllEmbeddedMethodCache(t *testing.T) {
+	if capacity, _, _ := reflectx.IcallStat(); capacity == 0 {
+		t.Skip("requires icall slots")
+	}
+	reflectx.ResetAll()
+	defer reflectx.ResetAll()
+	ctx := reflectx.NewContext()
+	st := ctx.NamedStructOf("main", "Outer", []reflect.StructField{
+		{Name: "Point", Type: reflect.TypeOf(Point{}), Anonymous: true},
+	})
+	old := ctx.StructToMethodSet(st)
+	reflectx.ResetAll()
+	if n := ctx.IcallAlloc(); n != 0 {
+		t.Fatalf("stale context reports %d slots", n)
+	}
+	other := reflectx.NewContext()
+	live := other.StructToMethodSet(st)
+	rebuilt := ctx.StructToMethodSet(st)
+	if rebuilt == old {
+		t.Fatal("StructToMethodSet reused the pre-reset method set")
+	}
+	check := func(typ reflect.Type) {
+		t.Helper()
+		v := reflect.New(typ)
+		v.Elem().Field(0).Set(reflect.ValueOf(Point{3, 4}))
+		if got := v.Interface().(fmt.Stringer).String(); got != "(3,4)" {
+			t.Fatalf("promoted String() = %q", got)
+		}
+	}
+	check(rebuilt)
+	ctx.Reset()
+	if _, used, _ := reflectx.IcallStat(); used != other.IcallAlloc() {
+		t.Fatalf("after Reset: %d slots used, other owns %d", used, other.IcallAlloc())
+	}
+	check(live)
 }
 
 func TestResetAll(t *testing.T) {

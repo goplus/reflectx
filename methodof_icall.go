@@ -158,12 +158,18 @@ func (ctx *Context) methodAllocError(typ reflect.Type) error {
 	return err
 }
 
-func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+func (ctx *Context) syncIcallEpoch() {
 	if ctx.icallEpoch != icallEpoch {
 		ctx.icallEpoch = icallEpoch
-		ctx.methodIndexList = make(map[int][]int)
+		// ResetAll already freed these slots; their indices may now belong to another context.
+		clear(ctx.methodIndexList)
 		clear(ctx.embedLookupCache)
+		ctx.nAllocateError = 0
 	}
+}
+
+func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+	ctx.syncIcallEpoch()
 	ptyp, ms, pms, onePtr, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err

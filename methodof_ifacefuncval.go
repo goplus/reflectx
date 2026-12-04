@@ -39,6 +39,8 @@ func resetAll() {
 	parserMethodTypeCache = make(map[reflect.Type]*parserMethodTypeResult)
 }
 
+func (ctx *Context) syncIcallEpoch() {}
+
 func (ctx *Context) Reset() {
 	ctx.reset()
 }
