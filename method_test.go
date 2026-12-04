@@ -1700,25 +1700,26 @@ func BenchmarkDynamicCallIndirect(b *testing.B) {
 	}
 }
 
+func registerLocalMethod(t *testing.T, ctx *reflectx.Context, id, value int) func() int {
+	t.Helper()
+	typ := ctx.NewMethodSet(reflect.TypeOf(struct{}{}), 0, 1)
+	m := reflectx.MakeMethod("Local", "", true, reflect.TypeOf(func() int { return 0 }),
+		func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.ValueOf(value)} })
+	m.FuncId, m.Local = id, true
+	if err := ctx.SetRawMethods(typ, []reflectx.Method{m}); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.New(typ).Interface().(interface{ Local() int }).Local
+}
+
 func TestLocalMethodIDCache(t *testing.T) {
 	capacity, before, _ := reflectx.IcallStat()
 	cached := reflectx.IcallCached()
-	register := func(ctx *reflectx.Context, id, value int) func() int {
-		t.Helper()
-		typ := ctx.NewMethodSet(reflect.TypeOf(struct{}{}), 0, 1)
-		m := reflectx.MakeMethod("Local", "", true, reflect.TypeOf(func() int { return 0 }),
-			func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.ValueOf(value)} })
-		m.FuncId, m.Local = id, true
-		if err := ctx.SetRawMethods(typ, []reflectx.Method{m}); err != nil {
-			t.Fatal(err)
-		}
-		return reflect.New(typ).Interface().(interface{ Local() int }).Local
-	}
 	a, b := reflectx.NewContext(), reflectx.NewContext()
 	defer b.Reset()
-	first, repeat := register(a, 1, 11), register(a, 1, 12)
-	other := register(b, 1, 22)
-	zero1, zero2 := register(a, 0, 31), register(a, 0, 32)
+	first, repeat := registerLocalMethod(t, a, 1, 11), registerLocalMethod(t, a, 1, 12)
+	other := registerLocalMethod(t, b, 1, 22)
+	zero1, zero2 := registerLocalMethod(t, a, 0, 31), registerLocalMethod(t, a, 0, 32)
 	if got := repeat(); got != 11 {
 		t.Fatalf("repeat registration returned %d, want first callback result 11", got)
 	}
@@ -1734,6 +1735,27 @@ func TestLocalMethodIDCache(t *testing.T) {
 	}
 	if _, used, _ := reflectx.IcallStat(); used != before+b.IcallAlloc() {
 		t.Fatalf("used slots after reset = %d, want %d", used, before+b.IcallAlloc())
+	}
+}
+
+func TestLocalMethodIDAfterResetAll(t *testing.T) {
+	if cap, _, _ := reflectx.IcallStat(); cap == 0 {
+		t.Skip("requires icall slots")
+	}
+	reflectx.ResetAll()
+	defer reflectx.ResetAll()
+	ctx := reflectx.NewContext()
+	registerLocalMethod(t, ctx, 1, 11)
+	reflectx.ResetAll()
+	other := reflectx.NewContext()
+	live := registerLocalMethod(t, other, 1, 22)
+	rebuilt := registerLocalMethod(t, ctx, 1, 33)
+	if got := rebuilt(); got != 33 {
+		t.Fatalf("callback after ResetAll returned %d, want 33", got)
+	}
+	ctx.Reset()
+	if got := live(); got != 22 {
+		t.Fatalf("other context returned %d, want 22", got)
 	}
 }
 

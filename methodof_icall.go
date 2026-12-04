@@ -166,6 +166,7 @@ func (ctx *Context) syncIcallEpoch() {
 		ctx.icallEpoch = icallEpoch
 		// ResetAll already freed these slots; their indices may now belong to another context.
 		clear(ctx.methodIndexList)
+		clear(ctx.methodCache)
 		clear(ctx.embedLookupCache)
 		ctx.nAllocateError = 0
 	}
