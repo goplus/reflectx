@@ -1831,7 +1831,6 @@ func TestEmbedPtrMethodsAndAllocError(t *testing.T) {
 	if err := ctx.SetRawMethods(typ, []reflectx.Method{m}); err != nil {
 		t.Fatalf("register after ResetAll: %v", err)
 	}
-
 }
 
 func TestResetAllEmbeddedMethodCache(t *testing.T) {

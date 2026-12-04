@@ -23,8 +23,9 @@ type ifnValue struct {
 
 var (
 	globalIfnCached = 0
-	icallEpoch      uint64
-	zeroIfn         = icall.Entry(reflect.ValueOf(func() {}))
+	// icallEpoch advances only in resetAll and identifies the current abi.Default generation.
+	icallEpoch uint64
+	zeroIfn    = icall.Entry(reflect.ValueOf(func() {}))
 )
 
 func IcallStat() (capacity int, allocate int, available int) {
@@ -47,6 +48,8 @@ func (ctx *Context) IcallAlloc() int {
 	return n
 }
 
+// resetAll clears the global icall state and invalidates all existing Context values.
+// They rebuild their icall-only state when used after the reset.
 func resetAll() {
 	abi.Default.Clear()
 	icallEpoch++
