@@ -506,7 +506,11 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 	var index int
 	for i, m := range methods {
 		if m.FuncId > 0 {
-			if pv, ok := globalMethodCache[m.FuncId]; ok {
+			cache := globalMethodCache
+			if m.Local {
+				cache = ctx.methodCache
+			}
+			if pv, ok := cache[m.FuncId]; ok {
 				pms[i] = pv.pmethod
 				if !m.Pointer {
 					ms[index] = pv.method
@@ -528,7 +532,11 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 		pms[i].Tfn_ = textOff(ptfn)
 		pms[i].Ifn_ = textOff(pifn)
 		if m.FuncId > 0 {
-			globalMethodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			if m.Local {
+				ctx.methodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			} else {
+				globalMethodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			}
 		}
 		if !m.Pointer {
 			ms[index].Name_ = mname
@@ -536,7 +544,11 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 			ms[index].Tfn_ = textOff(tfn)
 			ms[index].Ifn_ = textOff(ifn)
 			if m.FuncId > 0 {
-				globalMethodCache[m.FuncId].method = ms[index]
+				if m.Local {
+					ctx.methodCache[m.FuncId].method = ms[index]
+				} else {
+					globalMethodCache[m.FuncId].method = ms[index]
+				}
 			}
 			index++
 		}

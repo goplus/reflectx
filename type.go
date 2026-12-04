@@ -108,19 +108,18 @@ func ispaddedfield(t reflect.Type, i int) bool {
 	return fd.Offset+fd.Type.Size() != end
 }
 
-// Method struct for MethodOf
-// - name: method name
-// - pointer: flag receiver struct or pointer
-// - typ: method func type without receiver
-// - func: func with receiver as first argument
-// - funcId: func internal id
+// Method describes a method to install in a dynamic method set.
+// Reusing a positive FuncId within its cache scope reuses the first method
+// entry. Its name, signature, callback and receiver layout must be compatible
+// with every registration using that ID.
 type Method struct {
 	Name    string
 	PkgPath string
-	Pointer bool
-	Type    reflect.Type
-	Func    func([]reflect.Value) []reflect.Value
-	FuncId  int
+	Type    reflect.Type                          // Function signature without the receiver.
+	Func    func([]reflect.Value) []reflect.Value // The first argument is the receiver.
+	FuncId  int                                   // Positive IDs enable sharing; zero registers each method independently.
+	Pointer bool                                  // Whether the method has a pointer receiver.
+	Local   bool                                  // Scope a positive FuncId to the registering Context. The default scope is process-wide.
 }
 
 func toStructType(t *rtype) *structType {
