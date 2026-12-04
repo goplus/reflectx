@@ -114,7 +114,7 @@ func (ctx *Context) Reset() {
 	ctx.reset()
 }
 
-func (ctx *Context) registerMethod(info *abi.MethodInfo, funcID int) (ifn unsafe.Pointer, allocated bool) {
+func (ctx *Context) registerMethod(info *abi.MethodInfo, local bool) (ifn unsafe.Pointer, allocated bool) {
 	for i, mp := range abi.Default.List() {
 		if mp.Available() == 0 {
 			continue
@@ -123,7 +123,7 @@ func (ctx *Context) registerMethod(info *abi.MethodInfo, funcID int) (ifn unsafe
 		if mindex == -1 {
 			continue
 		}
-		if funcID == 0 {
+		if local {
 			ctx.methodIndexList[i] = append(ctx.methodIndexList[i], mindex)
 		} else {
 			globalIfnCached++
@@ -160,7 +160,11 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 	var index int
 	for i, m := range methods {
 		if m.FuncId > 0 {
-			if pv, ok := globalMethodCache[m.FuncId]; ok {
+			cache := globalMethodCache
+			if m.Local {
+				cache = ctx.methodCache
+			}
+			if pv, ok := cache[m.FuncId]; ok {
 				pms[i] = pv.pmethod
 				if !m.Pointer {
 					ms[index] = pv.method
@@ -195,13 +199,19 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 		pms[i].Mtyp = mtyp
 		pms[i].Tfn = ptfn
 		var pifn unsafe.Pointer = zeroIfn
+		var local bool
 		hasIfn := ctx.hasImethod(typ, m)
 		if hasIfn {
-			pifn, _ = ctx.registerMethod(pinfo, m.FuncId)
+			local = m.FuncId == 0 || (m.FuncId > 0 && m.Local)
+			pifn, _ = ctx.registerMethod(pinfo, local)
 		}
 		pms[i].Ifn = resolveReflectText(pifn)
 		if m.FuncId > 0 {
-			globalMethodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			if m.Local {
+				ctx.methodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			} else {
+				globalMethodCache[m.FuncId] = &ifnValue{pmethod: pms[i]}
+			}
 		}
 		if !m.Pointer {
 			ifn := pifn
@@ -218,14 +228,18 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 					Variadic: m.Type.IsVariadic(),
 					OnePtr:   onePtr,
 				}
-				ifn, _ = ctx.registerMethod(info, m.FuncId)
+				ifn, _ = ctx.registerMethod(info, local)
 			}
 			ms[index].Name = mname
 			ms[index].Mtyp = mtyp
 			ms[index].Tfn = tfn
 			ms[index].Ifn = resolveReflectText(ifn)
 			if m.FuncId > 0 {
-				globalMethodCache[m.FuncId].method = ms[index]
+				if m.Local {
+					ctx.methodCache[m.FuncId].method = ms[index]
+				} else {
+					globalMethodCache[m.FuncId].method = ms[index]
+				}
 			}
 			index++
 		}

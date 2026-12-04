@@ -17,6 +17,7 @@ type Context struct {
 	structLookupCache   map[string][]reflect.Type
 	interfceLookupCache map[string]reflect.Type
 	methodIndexList     map[int][]int
+	methodCache         map[int]*ifnValue
 	fnHasImethod        func(typ reflect.Type, method Method) bool
 	nAllocateError      int
 }
@@ -27,6 +28,7 @@ func NewContext() *Context {
 	ctx.structLookupCache = make(map[string][]reflect.Type)
 	ctx.interfceLookupCache = make(map[string]reflect.Type)
 	ctx.methodIndexList = make(map[int][]int)
+	ctx.methodCache = make(map[int]*ifnValue)
 	return ctx
 }
 
@@ -36,6 +38,7 @@ func (ctx *Context) reset() {
 	ctx.structLookupCache = make(map[string][]reflect.Type)
 	ctx.interfceLookupCache = make(map[string]reflect.Type)
 	ctx.methodIndexList = make(map[int][]int)
+	ctx.methodCache = make(map[int]*ifnValue)
 }
 
 func (p *Context) SetHasImethod(hasImethod func(typ reflect.Type, method Method) bool) {
