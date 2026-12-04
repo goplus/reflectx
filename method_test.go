@@ -1700,6 +1700,43 @@ func BenchmarkDynamicCallIndirect(b *testing.B) {
 	}
 }
 
+func TestLocalMethodIDCache(t *testing.T) {
+	capacity, before, _ := reflectx.IcallStat()
+	cached := reflectx.IcallCached()
+	register := func(ctx *reflectx.Context, id, value int) func() int {
+		t.Helper()
+		typ := ctx.NewMethodSet(reflect.TypeOf(struct{}{}), 0, 1)
+		m := reflectx.MakeMethod("Local", "", true, reflect.TypeOf(func() int { return 0 }),
+			func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.ValueOf(value)} })
+		m.FuncId, m.Local = id, true
+		if err := ctx.SetRawMethods(typ, []reflectx.Method{m}); err != nil {
+			t.Fatal(err)
+		}
+		return reflect.New(typ).Interface().(interface{ Local() int }).Local
+	}
+	a, b := reflectx.NewContext(), reflectx.NewContext()
+	defer b.Reset()
+	first, repeat := register(a, 1, 11), register(a, 1, 12)
+	other := register(b, 1, 22)
+	zero1, zero2 := register(a, 0, 31), register(a, 0, 32)
+	if got := repeat(); got != 11 {
+		t.Fatalf("repeat registration returned %d, want first callback result 11", got)
+	}
+	if first() != 11 || other() != 22 || zero1() != 31 || zero2() != 32 {
+		t.Fatal("unexpected local method dispatch")
+	}
+	if capacity != 0 && a.IcallAlloc() != 3 {
+		t.Fatalf("local allocation = %d, want 3", a.IcallAlloc())
+	}
+	a.Reset()
+	if other() != 22 || reflectx.IcallCached() != cached {
+		t.Fatal("reset changed surviving method or global cache")
+	}
+	if _, used, _ := reflectx.IcallStat(); used != before+b.IcallAlloc() {
+		t.Fatalf("used slots after reset = %d, want %d", used, before+b.IcallAlloc())
+	}
+}
+
 func TestStructToMethodSetAndRawMethods(t *testing.T) {
 	if reflectx.StructToMethodSet(reflect.TypeOf(0)) != reflect.TypeOf(0) {
 		t.Fatal("non-struct")
