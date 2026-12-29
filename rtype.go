@@ -1,5 +1,3 @@
-//go:build !llgo_old
-
 package reflectx
 
 import (

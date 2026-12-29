@@ -1,6 +1,5 @@
-//go:build (!go1.23 || linknamefix) && !llgo_old
+//go:build !go1.23 || linknamefix
 // +build !go1.23 linknamefix
-// +build !llgo_old
 
 package reflectx
 
