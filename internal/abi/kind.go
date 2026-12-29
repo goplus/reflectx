@@ -1,5 +1,5 @@
-//go:build !go1.26 && !llgo
-// +build !go1.26,!llgo
+//go:build !go1.26 && !llgo_old
+// +build !go1.26,!llgo_old
 
 package abi
 

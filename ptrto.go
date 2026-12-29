@@ -1,5 +1,5 @@
-//go:build !llgo && !go1.23
-// +build !llgo,!go1.23
+//go:build !llgo && !llgo_old && !go1.23
+// +build !llgo,!llgo_old,!go1.23
 
 package reflectx
 

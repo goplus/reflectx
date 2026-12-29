@@ -906,12 +906,12 @@ func makeDynamicSetterType() reflect.Type {
 }
 
 func TestEmbedMethods1(t *testing.T) {
-	// MyPoint1
-	typ := reflect.TypeOf((*MyPoint1)(nil)).Elem()
+	// Reference both concrete receiver types so llgo emits their promoted methods.
+	typ := reflect.TypeOf(MyPoint1{})
 	if v := typ.NumMethod(); v != 4 {
 		t.Fatalf("NumMethod have %v want 4", v)
 	}
-	if v := reflect.PtrTo(typ).NumMethod(); v != 5 {
+	if v := reflect.TypeOf((*MyPoint1)(nil)).NumMethod(); v != 5 {
 		t.Fatalf("NumMethod have %v want 5", v)
 	}
 	fnTest := func(t *testing.T, tyPoint reflect.Type) {
@@ -954,12 +954,12 @@ func TestEmbedMethods1(t *testing.T) {
 }
 
 func TestEmbedMethods2(t *testing.T) {
-	// MyPoint2
-	typ := reflect.TypeOf((*MyPoint2)(nil)).Elem()
+	// Reference both concrete receiver types so llgo emits their promoted methods.
+	typ := reflect.TypeOf(MyPoint2{})
 	if v := typ.NumMethod(); v != 5 {
 		t.Fatalf("NumMethod have %v want 5", v)
 	}
-	if v := reflect.PtrTo(typ).NumMethod(); v != 5 {
+	if v := reflect.TypeOf((*MyPoint2)(nil)).NumMethod(); v != 5 {
 		t.Fatalf("NumMethod have %v want 5", v)
 	}
 
