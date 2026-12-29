@@ -1,5 +1,3 @@
-//go:build !llgo
-
 package reflectx
 
 import (
@@ -35,9 +33,8 @@ func createMethod(typ reflect.Type, ptyp reflect.Type, m Method, index int) (mfn
 	}
 
 	mfn = reflect.MakeFunc(ftyp, m.Func)
-	ptr := tovalue(&mfn).ptr
 
-	tfn = resolveReflectText(unsafe.Pointer(ptr))
+	tfn = resolveReflectText(unsafe.Pointer(tovalue(&mfn).ptr))
 	if !m.Pointer {
 		variadic := m.Type.IsVariadic()
 		ctyp := reflect.FuncOf(append([]reflect.Type{ptyp}, in...), out, variadic)

@@ -1,4 +1,4 @@
-//go:build !go1.24 || llgo
+//go:build !go1.24 && !llgo
 
 package reflectx
 
