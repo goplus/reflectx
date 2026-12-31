@@ -1,0 +1,2 @@
+		ifn := funcHandle(uintptr(textOffFor(v.typ(), m.Ifn)))
+		fn = unsafe.Pointer(&ifn)

@@ -399,6 +399,15 @@ func isAppendpAI64Const(stmt ast.Stmt) bool {
 	return isIdent(call.Args[1], "AI64Const")
 }
 
+func isAppendIndirectIndex(stmt ast.Stmt) bool {
+	as, ok := stmt.(*ast.AssignStmt)
+	if !ok || len(as.Lhs) != 1 || len(as.Rhs) != 1 || !isIdent(as.Lhs[0], "p") {
+		return false
+	}
+	call, ok := as.Rhs[0].(*ast.CallExpr)
+	return ok && isIdent(call.Fun, "appendIndirectIndex") && len(call.Args) == 1 && isIdent(call.Args[0], "p")
+}
+
 func patchWasmobj(_ *token.FileSet, f *ast.File, v versionData) (bool, error) {
 	changed := false
 	callSites := 0
@@ -411,7 +420,7 @@ func patchWasmobj(_ *token.FileSet, f *ast.File, v versionData) (bool, error) {
 			callSites++
 			return true
 		}
-		if !isAppendpAI64Const(cc.Body[0]) {
+		if !isAppendpAI64Const(cc.Body[0]) && !isAppendIndirectIndex(cc.Body[0]) {
 			return true
 		}
 		unwrap := v.stmts("unwrap.go")[0]
@@ -991,9 +1000,16 @@ func splitCallCase(f *ast.File, remove, keep string, body []ast.Stmt) bool {
 				continue
 			}
 			if selectorInList(cc.List, remove) && selectorInList(cc.List, keep) {
+				var label ast.Expr
+				for _, expr := range cc.List {
+					if sel, ok := expr.(*ast.SelectorExpr); ok && sel.Sel.Name == remove {
+						label = expr
+						break
+					}
+				}
 				cc.List = filterSelector(cc.List, remove)
 				neu := &ast.CaseClause{
-					List: []ast.Expr{&ast.SelectorExpr{X: ast.NewIdent("ssa"), Sel: ast.NewIdent(remove)}},
+					List: []ast.Expr{label},
 					Body: body,
 				}
 				sw.Body.List = append(sw.Body.List[:i+1], append([]ast.Stmt{neu}, sw.Body.List[i+1:]...)...)

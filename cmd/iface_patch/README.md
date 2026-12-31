@@ -1,13 +1,14 @@
 # iface_patch
 
-Optional: patch a Go **1.25.x**, **1.26.x**, or **1.27.x** source tree so
+Optional: patch a Go **1.25.x**, **1.26.x**, **1.27.x**, or **1.28 RC1** source tree so
 `-tags goplus.ifacefuncval` can replace icall stubs with MakeFunc
 funcvals. reflectx stores an untagged `*makeFuncImpl` (GC-scannable) and
 sets `tflagIfaceFuncval` (`1<<6`). The patched runtime tags `itab.Fun`
 (`makeFuncImpl*|1`) at `itabInit` / `methodReceiver`.
 
 Supported `GOARCH` values: **wasm**, **arm64**, **amd64**, **386** (any `GOOS`
-that uses that backend).
+that uses that backend). Go 1.28 support is pinned to `go1.28rc1` and covers
+`GOARCH=wasm`; the separate `GOARCH=wasm32` target is outside this support.
 
 The tag is **explicit** (not a ToolTag). Without it, the patched compiler
 emits the same interface-call sequence as unmodified Go.
@@ -128,7 +129,7 @@ calls the first word (`makeFuncStub`).
 
 Matching uses `VERSION` as the directory name:
 
-1. Exact `_data/go1.N.x/` if that directory exists
+1. Exact `_data/<VERSION>/` if that directory exists
 2. Else `_data/go1.N/` (`go1.25.14` → `go1.25`)
 
 Current series dirs and the trees they were taken from:
@@ -138,6 +139,7 @@ Current series dirs and the trees they were taken from:
 | `go1.25` | go1.25.14 |
 | `go1.26` | go1.26.8 |
 | `go1.27` | go1.27.1 |
+| `go1.28rc1` | go1.28rc1 |
 
 Go fragments use `//go:build ignore`. Assembly CALLFN old/new pairs are
 plain `.s` files used as exact text replacements.

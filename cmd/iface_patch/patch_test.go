@@ -31,24 +31,31 @@ func f(p *obj.Prog, appendp func(*obj.Prog, obj.As, ...obj.Addr) *obj.Prog) {
 	}
 }
 `
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "wasmobj.go", src, parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed, err := patchWasmobj(fset, f, testVer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !changed {
-		t.Fatal("expected first patch to change file")
-	}
-	changed, err = patchWasmobj(fset, f, testVer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed {
-		t.Fatal("expected second patch to be idempotent")
+	for _, tc := range []struct{ version, source string }{
+		{"go1.27", src},
+		{"go1.28rc1", strings.ReplaceAll(src, "appendp(p, AI64Const, constAddr(16))", "appendIndirectIndex(p)")},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, "wasmobj.go", tc.source, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed, err := patchWasmobj(fset, f, mustVer(tc.version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !changed {
+				t.Fatal("expected first patch to change file")
+			}
+			changed, err = patchWasmobj(fset, f, mustVer(tc.version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changed {
+				t.Fatal("expected second patch to be idempotent")
+			}
+		})
 	}
 }
 
@@ -595,6 +602,45 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 	}
 }
 
+func TestPatchAmd64SSARC1(t *testing.T) {
+	src := `package amd64
+import "cmd/internal/obj/x86"
+func f() {
+	switch v.Op {
+	case ssaop.OpAMD64CALLstatic, ssaop.OpAMD64CALLtail, ssaop.OpAMD64CALLtailinter:
+		s.TailCall(v)
+	case ssaop.OpAMD64CALLclosure, ssaop.OpAMD64CALLinter:
+		s.Call(v)
+	}
+}`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "ssa.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := mustVer("go1.28rc1")
+	if changed, err := patchAmd64SSA(fset, f, v); err != nil || !changed {
+		t.Fatalf("patch: changed=%t, err=%v", changed, err)
+	}
+	found := 0
+	ast.Inspect(f, func(n ast.Node) bool {
+		cc, ok := n.(*ast.CaseClause)
+		if ok && (selectorInList(cc.List, "OpAMD64CALLinter") || selectorInList(cc.List, "OpAMD64CALLtailinter")) {
+			found++
+			if len(cc.List) != 1 || !isIdent(cc.List[0].(*ast.SelectorExpr).X, "ssaop") || !hasIdentExpr(cc, "vzeroupperBeforeCall") {
+				t.Error("indirect call case must preserve ssaop and the SIMD preamble")
+			}
+		}
+		return true
+	})
+	if found != 2 {
+		t.Fatalf("found %d indirect call cases, want 2", found)
+	}
+	if changed, err := patchAmd64SSA(fset, f, v); err != nil || changed {
+		t.Fatalf("second patch: changed=%t, err=%v", changed, err)
+	}
+}
+
 func TestPatchAmd64SSAMissingLayout(t *testing.T) {
 	src := `package amd64
 
@@ -739,6 +785,7 @@ func TestLoadVersion(t *testing.T) {
 		{"go1.27", "go1.27"},
 		{"go1.27.0", "go1.27"},
 		{"go1.27.1", "go1.27"},
+		{"go1.28rc1", "go1.28rc1"},
 	} {
 		v, err := loadVersion(tc.in)
 		if err != nil {
@@ -756,6 +803,11 @@ func TestLoadVersion(t *testing.T) {
 	}
 	if _, err := loadVersion("go1.27.1rc1"); err == nil {
 		t.Fatal("expected unsupported go1.27.1rc1")
+	}
+	for _, ver := range []string{"go1.28rc2", "go1.28", "go1.28.0"} {
+		if _, err := loadVersion(ver); err == nil {
+			t.Errorf("expected unsupported version %s", ver)
+		}
 	}
 }
 
@@ -975,37 +1027,39 @@ func f() { x := base.Tool("asm") }
 }
 
 func TestPatchTFlagSnippets(t *testing.T) {
-	v := mustVer("go1.25")
 	cases := [][2]string{
 		{"iface_ifn_old.txt", "iface_ifn_new.txt"},
 		{"iface_ifn_ptr_old.txt", "iface_ifn_ptr_new.txt"},
 		{"reflect_method_old.txt", "reflect_method_new.txt"},
 	}
-	for _, pair := range cases {
-		path := filepath.Join(t.TempDir(), pair[0]+".go")
-		if err := os.WriteFile(path, v.bytes(pair[0]), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		changed, err := patchAsmReplace(path, v.bytes(pair[0]), v.bytes(pair[1]), false)
-		if err != nil {
-			t.Fatalf("%s: %v", pair[0], err)
-		}
-		if !changed {
-			t.Fatalf("expected %s to change", pair[0])
-		}
-		out, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Contains(out, v.bytes(pair[1])) {
-			t.Fatalf("patched %s missing rewrite:\n%s", pair[0], out)
-		}
-		changed, err = patchAsmReplace(path, v.bytes(pair[0]), v.bytes(pair[1]), false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if changed {
-			t.Fatalf("expected %s rewrite to be idempotent", pair[0])
+	for _, ver := range []string{"go1.25", "go1.28rc1"} {
+		v := mustVer(ver)
+		for _, pair := range cases {
+			path := filepath.Join(t.TempDir(), pair[0]+".go")
+			if err := os.WriteFile(path, v.bytes(pair[0]), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := patchAsmReplace(path, v.bytes(pair[0]), v.bytes(pair[1]), false)
+			if err != nil {
+				t.Fatalf("%s: %v", pair[0], err)
+			}
+			if !changed {
+				t.Fatalf("expected %s to change", pair[0])
+			}
+			out, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(out, v.bytes(pair[1])) {
+				t.Fatalf("patched %s missing rewrite:\n%s", pair[0], out)
+			}
+			changed, err = patchAsmReplace(path, v.bytes(pair[0]), v.bytes(pair[1]), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changed {
+				t.Fatalf("expected %s rewrite to be idempotent", pair[0])
+			}
 		}
 	}
 }

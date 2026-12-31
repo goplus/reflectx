@@ -10,7 +10,7 @@ jobs:
   Test-MacOS:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: macos-latest
     steps:
     - uses: actions/checkout@v6
@@ -42,7 +42,7 @@ jobs:
   Test-Linux:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -85,7 +85,7 @@ jobs:
   Test-Wasm-IfaceFuncval:
     strategy:
       matrix:
-        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1]
+        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1, go1.28rc1]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -122,11 +122,18 @@ jobs:
         # Skip Examples: bare wasmtime has no /tmp preopen (Example stdout files fail).
         GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v -tags goplus.ifacefuncval -run '^Test' fmt sort
 
+    - name: Test-js-wasm-ifacefuncval
+      if: ${{ matrix.go-tag == 'go1.28rc1' }}
+      run: |
+        export GOROOT="$HOME/${{ matrix.go-tag }}"
+        export PATH="$GOROOT/bin:$PATH"
+        GOOS=js GOARCH=wasm go test -exec "$GOROOT/lib/wasm/go_js_wasm_exec" -v -tags goplus.ifacefuncval .
+
   Test-Native-IfaceFuncval:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1]
+        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1, go1.28rc1]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v6
@@ -165,7 +172,7 @@ jobs:
   Test-Windows:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v6
@@ -195,6 +202,6 @@ jobs:
       run: go test -race -v -tags linknamefix -ldflags="-checklinkname=0"
 
     - name: Test-386
-      run: |
-        set GOARCH=386 
-        go test -v .
+      run: go test -v .
+      env:
+        GOARCH: "386"

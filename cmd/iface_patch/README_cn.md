@@ -1,6 +1,6 @@
 # iface_patch
 
-可选：给 Go **1.25.x**、**1.26.x** 或 **1.27.x** 源码打补丁，使
+可选：给 Go **1.25.x**、**1.26.x**、**1.27.x** 或 **1.28 RC1** 源码打补丁，使
 `-tags goplus.ifacefuncval` 能用 MakeFunc funcval 替代 icall stub。
 reflectx 把未打 tag 的 `*makeFuncImpl` 交给 `addReflectOff`（GC 可扫），
 并设置 `tflagIfaceFuncval`（`1<<6`）。打过补丁的 runtime 在 `itabInit` /
@@ -13,6 +13,8 @@ tag 必须 **显式指定**（不是 ToolTag）。不加 tag 时，打过补丁�
 
 reflectx **不会**检查编译器会不会 unwrap tagged ifn。官方 gc 带上这个 tag
 仍能编译；接口方法调用会在运行时崩溃（`uninitialized element` / 非法 PC）。
+
+Go 1.28 支持仅匹配 `go1.28rc1`，覆盖 `GOARCH=wasm`；独立的 `GOARCH=wasm32` 目标不在支持范围内。
 
 ## 打补丁并重编
 
@@ -123,7 +125,7 @@ unwrap 把 CTXT 设成去掉标记的指针，并调用第一字（`makeFuncStub
 
 按 `VERSION` 匹配目录名：
 
-1. 若存在精确目录 `_data/go1.N.x/`，用它
+1. 若存在精确目录 `_data/<VERSION>/`，用它
 2. 否则用 `_data/go1.N/`（`go1.25.14` → `go1.25`）
 
 当前系列目录及对应源码树：
@@ -133,6 +135,7 @@ unwrap 把 CTXT 设成去掉标记的指针，并调用第一字（`makeFuncStub
 | `go1.25` | go1.25.14 |
 | `go1.26` | go1.26.8 |
 | `go1.27` | go1.27.1 |
+| `go1.28rc1` | go1.28rc1 |
 
 Go 片段带 `//go:build ignore`。CALLFN 的 old/new 汇编是普通 `.s`，按原文精确替换。
 
