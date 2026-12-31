@@ -6,7 +6,8 @@ Golang reflect package hack tools
 
 ### Go Version
 
-- Go 1.21 ~ 1.27
+- Go 1.21 through 1.27
+- Go 1.28 RC1 is included in the CI matrix.
 
 ### Compilers
 
@@ -83,15 +84,20 @@ stub table. reflectx stores an untagged `*makeFuncImpl` in `addReflectOff`
 and sets `tflagIfaceFuncval` (`1<<6`). A patched runtime tags `itab.Fun`
 (`makeFuncImpl*|1`) so interface calls unwrap.
 
-Needs a **patched Go 1.25.x, 1.26.x, or 1.27.x** and an explicit tag.
-Supported `GOARCH`: wasm, arm64, amd64, 386.
+Requires a patched **Go 1.25.x, 1.26.x, 1.27.x, or 1.28 RC1** and the
+explicit `goplus.ifacefuncval` tag. The Go 1.28 patch matches `go1.28rc1`
+exactly. Supported `GOARCH` values are `wasm`, `arm64`, `amd64`, and `386`.
+The separate `wasm32` target is outside this support.
 
-* install iface_patch
-```
-go install github.com/goplus/reflectx/cmd/iface_patch@latest
+Install `iface_patch` from the reflectx checkout that contains the patch
+for your Go version. For `go1.28rc1`, use a checkout with RC1 support.
+
+```shell
+go install ./cmd/iface_patch
 ```
 ```shell
-iface_patch /path/to/go   # 1.25.x, 1.26.x, or 1.27.x
+iface_patch /path/to/go
+iface_patch -check /path/to/go
 cd /path/to/go/src && ./make.bash
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
