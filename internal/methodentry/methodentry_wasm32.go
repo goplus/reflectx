@@ -5,8 +5,8 @@ package methodentry
 import "unsafe"
 
 // Dynamic Tfn entries already point at a MakeFunc closure.
-func FuncPointer(tfn unsafe.Pointer, indirect bool) unsafe.Pointer {
-	if indirect {
+func FuncPointer(tfn unsafe.Pointer, dynamic bool) unsafe.Pointer {
+	if dynamic {
 		return unsafe.Pointer(&tfn)
 	}
 	entry := staticMethodEntry(tfn)

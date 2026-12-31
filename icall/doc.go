@@ -1,4 +1,6 @@
-// Package icall provides static function entries for interface dispatch.
+// Package icall provides static function entries for interface dispatch with
+// the Go gc compiler. The reflectx llgo implementation uses a separate dispatch
+// path; direct use of this package with llgo is outside its supported scope.
 package icall
 
 //go:generate icall_gen -o ./icall512/icall.go -size 512

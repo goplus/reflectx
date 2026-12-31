@@ -372,7 +372,7 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	mt := reflect.FuncOf(in, out, ft.IsVariadic())
 	m.Type = mt
 	tfn := rtype_textOff(t, p.Tfn)
-	m.Func = toValue(Value{totype(mt), methodentry.FuncPointer(tfn, fl&flagIndir != 0), fl})
+	m.Func = toValue(Value{totype(mt), methodentry.FuncPointer(tfn, t.TFlag&tflagUserMethod != 0), fl})
 	return m
 }
 
