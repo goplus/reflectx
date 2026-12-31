@@ -11,13 +11,15 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 var goarches []string
 
 func main() {
-	data, err := os.ReadFile("../../internal/syslist/syslist.go")
+	data, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src", "internal", "syslist", "syslist.go"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -34,6 +36,10 @@ func main() {
 			goarch = strings.TrimSuffix(goarch, `":`)
 			goarches = append(goarches, goarch)
 		}
+	}
+
+	if !strings.Contains(string(data), `"wasm32":`) {
+		log.Fatal("generate with a Go toolchain that supports wasm32")
 	}
 
 	for _, target := range goarches {

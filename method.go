@@ -83,7 +83,7 @@ func parserFuncIO(typ reflect.Type) (in, out []reflect.Type) {
 
 func extraPtrFieldMethod(ifield int, typ reflect.Type) (methods []Method) {
 	for i := 0; i < typ.NumMethod(); i++ {
-		m := typ.Method(i)
+		m := MethodByIndex(typ, i)
 		in, out := parserFuncIO(m.Type)
 		mtyp := reflect.FuncOf(in[1:], out, m.Type.IsVariadic())
 		imethod := i

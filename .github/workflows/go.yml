@@ -10,7 +10,7 @@ jobs:
   Test-MacOS:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: macos-latest
     steps:
     - uses: actions/checkout@v6
@@ -42,7 +42,7 @@ jobs:
   Test-Linux:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -82,10 +82,14 @@ jobs:
     - name: Test-wasip1
       run: GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v .
 
+    - name: Test-wasip1-wasm32
+      if: ${{ matrix.go-version == '1.28.0-rc.1' }}
+      run: GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_wasm_exec" -v ./...
+
   Test-Wasm-IfaceFuncval:
     strategy:
       matrix:
-        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1]
+        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1, go1.28rc1]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -103,15 +107,26 @@ jobs:
     - name: Test iface_patch
       run: go test -v ./cmd/iface_patch
 
+    - name: Cache patched Go toolchain
+      id: patched-go
+      uses: actions/cache@v5
+      with:
+        path: ~/${{ matrix.go-tag }}
+        key: iface-patched-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.go-tag }}-${{ hashFiles('cmd/iface_patch/*.go', 'cmd/iface_patch/_data/**', 'go.mod') }}
+
     - name: Clone Go ${{ matrix.go-tag }}
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"
 
     - name: Patch Go
-      run: |
-        go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
-        go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
+      if: steps.patched-go.outputs.cache-hit != 'true'
+      run: go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
+
+    - name: Check Go patch
+      run: go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
 
     - name: Rebuild Go
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: cd "$HOME/${{ matrix.go-tag }}/src" && ./make.bash
 
     - name: Test-wasip1-ifacefuncval
@@ -122,11 +137,25 @@ jobs:
         # Skip Examples: bare wasmtime has no /tmp preopen (Example stdout files fail).
         GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v -tags goplus.ifacefuncval -run '^Test' fmt sort
 
+    - name: Test-wasip1-wasm32-ifacefuncval
+      if: ${{ matrix.go-tag == 'go1.28rc1' }}
+      run: |
+        export GOROOT="$HOME/${{ matrix.go-tag }}"
+        export PATH="$GOROOT/bin:$PATH"
+        GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -v -tags goplus.ifacefuncval ./... fmt sort
+
+    - name: Test-js-wasm-ifacefuncval
+      if: ${{ matrix.go-tag == 'go1.28rc1' }}
+      run: |
+        export GOROOT="$HOME/${{ matrix.go-tag }}"
+        export PATH="$GOROOT/bin:$PATH"
+        GOOS=js GOARCH=wasm go test -exec "$GOROOT/lib/wasm/go_js_wasm_exec" -v -tags goplus.ifacefuncval .
+
   Test-Native-IfaceFuncval:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1]
+        go-tag: [go1.25.0, go1.25.14, go1.26.0, go1.26.8, go1.27.0, go1.27.1, go1.28rc1]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v6
@@ -139,15 +168,26 @@ jobs:
     - name: Test iface_patch
       run: go test -v ./cmd/iface_patch
 
+    - name: Cache patched Go toolchain
+      id: patched-go
+      uses: actions/cache@v5
+      with:
+        path: ~/${{ matrix.go-tag }}
+        key: iface-patched-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.go-tag }}-${{ hashFiles('cmd/iface_patch/*.go', 'cmd/iface_patch/_data/**', 'go.mod') }}
+
     - name: Clone Go ${{ matrix.go-tag }}
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"
 
     - name: Patch Go
-      run: |
-        go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
-        go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
+      if: steps.patched-go.outputs.cache-hit != 'true'
+      run: go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
+
+    - name: Check Go patch
+      run: go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
 
     - name: Rebuild Go
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: cd "$HOME/${{ matrix.go-tag }}/src" && ./make.bash
 
     - name: Test ifacefuncval
@@ -165,7 +205,7 @@ jobs:
   Test-Windows:
     strategy:
       matrix:
-        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x]
+        go-version: [1.21.x, 1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x, 1.27.x, '1.28.0-rc.1']
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v6
@@ -195,6 +235,6 @@ jobs:
       run: go test -race -v -tags linknamefix -ldflags="-checklinkname=0"
 
     - name: Test-386
-      run: |
-        set GOARCH=386 
-        go test -v .
+      run: go test -v .
+      env:
+        GOARCH: "386"

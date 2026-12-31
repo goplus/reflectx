@@ -6,7 +6,8 @@ Golang reflect package hack tools
 
 ### Go Version
 
-- Go 1.21 ~ 1.27
+- Go 1.21 through 1.27
+- Go 1.28 RC1 is included in the CI matrix.
 
 ### Compilers
 
@@ -18,7 +19,14 @@ Golang reflect package hack tools
 - macOS
 - Linux
 - Windows
-- WebAssembly
+- WebAssembly: `wasip1/wasm`, `js/wasm`, and `wasip1/wasm32` (Go 1.28 RC1).
+
+To test the default `icall` path on `wasip1/wasm32`, select the stock Go 1.28 RC1
+toolchain, install [Wasmtime](https://wasmtime.dev/), and run from the repository root:
+
+```shell
+GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_wasm_exec" ./...
+```
 
 ### Go ABI
 
@@ -81,22 +89,27 @@ Writes `icall1024.go` plus the matching `*_regabi*.go` and architecture `.s` fil
 Alternative to icall: methods share `makeFuncStub` instead of an icall
 stub table. reflectx stores an untagged `*makeFuncImpl` in `addReflectOff`
 and sets `tflagIfaceFuncval` (`1<<6`). A patched runtime tags `itab.Fun`
-(`makeFuncImpl*|1`) so interface calls unwrap.
+so interface calls recover the closure.
 
-Needs a **patched Go 1.25.x, 1.26.x, or 1.27.x** and an explicit tag.
-Supported `GOARCH`: wasm, arm64, amd64, 386.
+Requires a patched **Go 1.25.x, 1.26.x, 1.27.x, or 1.28 RC1** and the
+explicit `goplus.ifacefuncval` tag. The Go 1.28 patch matches `go1.28rc1`
+exactly. Supported `GOARCH` values are `wasm`, `arm64`, `amd64`, and `386`.
+Go 1.28 RC1 additionally supports `GOOS=wasip1 GOARCH=wasm32`.
 
-* install iface_patch
-```
+Install `iface_patch`:
+
+```shell
 go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```
 ```shell
-iface_patch /path/to/go   # 1.25.x, 1.26.x, or 1.27.x
-cd /path/to/go/src && ./make.bash
+iface_patch /path/to/go
+iface_patch -check /path/to/go
+(cd /path/to/go/src && ./make.bash)
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 go test -tags goplus.ifacefuncval .
 # wasip1: GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -tags goplus.ifacefuncval .
+# Go 1.28 RC1: GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -tags goplus.ifacefuncval ./... fmt sort
 ```
 
 Without the tag, a patched compiler matches official gc. An unpatched
