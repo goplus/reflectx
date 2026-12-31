@@ -1,3 +1,5 @@
+//go:build wasm32
+
 package icall
 
 import (
@@ -15,9 +17,9 @@ import (
 //go:linkname typedmemmove reflect.typedmemmove
 func typedmemmove(t *runtimeabi.Type, dst, src unsafe.Pointer)
 
-// CallWasm32 copies arguments and results according to Go's stack ABI on wasm32.
+// CallStack copies arguments and results according to Go's stack ABI on wasm32.
 // p follows the receiver; alignment is relative to the start of the entire frame.
-func CallWasm32(info *abi.MethodInfo, receiver reflect.Value, p unsafe.Pointer) {
+func CallStack(info *abi.MethodInfo, receiver reflect.Value, p unsafe.Pointer) {
 	const recvSize = unsafe.Sizeof(uintptr(0))
 	off := recvSize
 	slot := func(t reflect.Type) unsafe.Pointer {

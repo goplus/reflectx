@@ -11,7 +11,6 @@ package icall
 
 import (
 	"reflect"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -112,46 +111,7 @@ func i_x(index int, ptr unsafe.Pointer, p unsafe.Pointer) {
 			receiver = receiver.Elem()
 		}
 	}
-	if runtime.GOARCH == "wasm32" {
-		icall.CallWasm32(info, receiver, p)
-		return
-	}
-	inCount := info.Func.Type().NumIn()
-	in := make([]reflect.Value, inCount)
-	in[0] = receiver
-	if inCount > 1 {
-		sz := info.InTyp.Size()
-		var inArgs reflect.Value
-		if sz == 0 {
-			inArgs = reflect.New(info.InTyp).Elem()
-		} else {
-			buf := make([]byte, sz)
-			if sz > info.InSize {
-				sz = info.InSize
-			}
-			copy(buf, unsafe.Slice((*byte)(p), sz))
-			inArgs = reflect.NewAt(info.InTyp, unsafe.Pointer(&buf[0])).Elem()
-		}
-		for i := 1; i < inCount; i++ {
-			in[i] = inArgs.Field(i - 1)
-		}
-	}
-	r := info.Call(in)
-	if len(r) != info.OutTyp.NumField() {
-		panic("reflect: wrong return count from function created by MakeFunc")
-	}
-	if info.OutTyp.NumField() > 0 {
-		out := reflect.New(info.OutTyp).Elem()
-		for i, v := range r {
-			out.Field(i).Set(v)
-		}
-		po := unsafe.Pointer(out.UnsafeAddr())
-		copy(unsafe.Slice((*byte)(add(p, info.InSize, "")), info.OutSize), unsafe.Slice((*byte)(po), info.OutSize))
-	}
-}
-
-func add(p unsafe.Pointer, x uintptr, whySafe string) unsafe.Pointer {
-	return unsafe.Pointer(uintptr(p) + x)
+	icall.CallStack(info, receiver, p)
 }
 
 type unsafeptr = unsafe.Pointer
