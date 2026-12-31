@@ -89,11 +89,10 @@ explicit `goplus.ifacefuncval` tag. The Go 1.28 patch matches `go1.28rc1`
 exactly. Supported `GOARCH` values are `wasm`, `arm64`, `amd64`, and `386`.
 The separate `wasm32` target is outside this support.
 
-Install `iface_patch` from the reflectx checkout that contains the patch
-for your Go version. For `go1.28rc1`, use a checkout with RC1 support.
+Install `iface_patch`:
 
 ```shell
-go install ./cmd/iface_patch
+go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```
 ```shell
 iface_patch /path/to/go

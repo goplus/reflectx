@@ -20,11 +20,10 @@ at runtime (`uninitialized element` / invalid PC).
 
 ## Patch and rebuild
 
-Install from a reflectx checkout containing the patch data for your Go
-version. For `go1.28rc1`, use a checkout with RC1 support.
+Install `iface_patch`:
 
 ```shell
-go install ./cmd/iface_patch
+go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```
 
 `iface_patch` only edits source. Rebuild with **`make.bash`** in that tree

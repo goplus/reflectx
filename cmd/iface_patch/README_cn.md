@@ -18,11 +18,10 @@ Go 1.28 支持仅匹配 `go1.28rc1`，覆盖 `GOARCH=wasm`；独立的 `GOARCH=w
 
 ## 打补丁并重编
 
-请在包含目标 Go 版本补丁数据的 reflectx 源码目录中安装。使用 `go1.28rc1`
-时，请选择已包含 RC1 适配的源码。
+安装 `iface_patch`：
 
 ```shell
-go install ./cmd/iface_patch
+go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```
 
 `iface_patch` 只改源码。必须在该源码树里用 **`make.bash`** 重编
