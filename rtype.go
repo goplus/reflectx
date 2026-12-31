@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strconv"
 	"unsafe"
+
+	"github.com/goplus/reflectx/internal/methodentry"
 )
 
 const (
@@ -370,8 +372,7 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	mt := reflect.FuncOf(in, out, ft.IsVariadic())
 	m.Type = mt
 	tfn := rtype_textOff(t, p.Tfn)
-	fn := unsafe.Pointer(&tfn)
-	m.Func = toValue(Value{totype(mt), fn, fl})
+	m.Func = toValue(Value{totype(mt), methodentry.FuncPointer(tfn, fl&flagIndir != 0), fl})
 	return m
 }
 

@@ -133,15 +133,20 @@ func patchOperations(v versionData) []patchOperation {
 		{"src/cmd/compile/internal/amd64/ssa.go", patchAmd64SSA},
 		{"src/cmd/compile/internal/x86/ssa.go", patch386SSA},
 	}
-	textPatches := []textPatch{
-		{"src/runtime/iface.go", [][2]string{{"iface_fun0_old.txt", "iface_fun0_new.txt"}}},
-		{"src/runtime/iface.go", [][2]string{{"iface_fun0store_old.txt", "iface_fun0store_new.txt"}}},
-		{"src/runtime/iface.go", [][2]string{
-			{"iface_ifn_old.txt", "iface_ifn_new.txt"},
-			{"iface_ifn_ptr_old.txt", "iface_ifn_ptr_new.txt"},
-		}},
-		{"src/reflect/value.go", [][2]string{{"reflect_method_old.txt", "reflect_method_new.txt"}}},
+	var textPatches []textPatch
+	ifn := textPatch{"src/runtime/iface.go", [][2]string{{"iface_ifn_old.txt", "iface_ifn_new.txt"}}}
+	method := textPatch{"src/reflect/value.go", [][2]string{{"reflect_method_old.txt", "reflect_method_new.txt"}}}
+	if v.ver == "go1.28rc1" {
+		method.pairs = append(method.pairs, [2]string{"reflect_method_previous.txt", "reflect_method_new.txt"})
+	} else {
+		// Earlier trees can store fun0 as an unsafe.Pointer instead of uintptr.
+		textPatches = append(textPatches,
+			textPatch{"src/runtime/iface.go", [][2]string{{"iface_fun0_old.txt", "iface_fun0_new.txt"}}},
+			textPatch{"src/runtime/iface.go", [][2]string{{"iface_fun0store_old.txt", "iface_fun0store_new.txt"}}},
+		)
+		ifn.pairs = append(ifn.pairs, [2]string{"iface_ifn_ptr_old.txt", "iface_ifn_ptr_new.txt"})
 	}
+	textPatches = append(textPatches, ifn, method)
 	for _, arch := range []string{"arm64", "amd64", "386"} {
 		textPatches = append(textPatches, textPatch{
 			"src/runtime/asm_" + arch + ".s",
@@ -350,10 +355,14 @@ func hasSelectorExpr(n ast.Node, pkg, name string) bool {
 	return found
 }
 
-const ifaceFuncvalHelp = "treat tagged itab.Fun as MakeFunc funcval (goplus.ifacefuncval; wasm/arm64/amd64/386)"
+const ifaceFuncvalHelp = "treat tagged itab.Fun as MakeFunc funcval (goplus.ifacefuncval)"
 
-func ifaceFuncvalBlockCurrent(stmt ast.Stmt) bool {
-	return hasSelectorExpr(stmt, "objabi", "EnableIfaceFuncval") && hasStringLit(stmt, "386")
+func archGateCurrent(n ast.Node, v versionData) bool {
+	return hasStringLit(n, "386") && hasStringLit(n, "wasm32") == (v.ver == "go1.28rc1")
+}
+
+func ifaceFuncvalBlockCurrent(stmt ast.Stmt, v versionData) bool {
+	return hasSelectorExpr(stmt, "objabi", "EnableIfaceFuncval") && archGateCurrent(stmt, v)
 }
 
 func callName(e ast.Expr) string {
@@ -437,9 +446,13 @@ func patchWasmobj(_ *token.FileSet, f *ast.File, v versionData) (bool, error) {
 		addImportAfter(f, "cmd/internal/obj", "cmd/internal/objabi")
 		changed = true
 	}
+	if v.ver == "go1.28rc1" && !hasImport(f, "internal/buildcfg") {
+		addImportAfter(f, "cmd/internal/objabi", "internal/buildcfg")
+		changed = true
+	}
 	decls := v.decls("wasmobj.go")
 	if fn := funcDecl(f, "unwrapIfaceFuncvalPC"); fn != nil {
-		if !hasIdentExpr(fn, "objabi") {
+		if !hasIdentExpr(fn, "objabi") || (v.ver == "go1.28rc1" && !hasStringLit(fn, "wasm32")) {
 			for _, d := range decls {
 				if u, ok := d.(*ast.FuncDecl); ok && u.Name.Name == "unwrapIfaceFuncvalPC" {
 					replaceFuncDecl(f, "unwrapIfaceFuncvalPC", u)
@@ -617,7 +630,7 @@ func insertAfterCountFlags(f *ast.File, v versionData) bool {
 		if !hasIdentExpr(stmt, "EnableIfaceFuncval") {
 			continue
 		}
-		if ifaceFuncvalBlockCurrent(stmt) {
+		if ifaceFuncvalBlockCurrent(stmt, v) {
 			return false
 		}
 		return replaceStmtWithIdent(fn.Body, "EnableIfaceFuncval", extra)
@@ -720,7 +733,7 @@ func patchAsmFlags(_ *token.FileSet, f *ast.File, v versionData) (bool, error) {
 	}
 	extra := v.stmts("asm.go")
 	if stmt := stmtWithIdent(fn.Body, "EnableIfaceFuncval"); stmt != nil {
-		if !ifaceFuncvalBlockCurrent(stmt) {
+		if !ifaceFuncvalBlockCurrent(stmt, v) {
 			if replaceStmtWithIdent(fn.Body, "EnableIfaceFuncval", extra) {
 				changed = true
 			}
@@ -835,7 +848,7 @@ func patchGoGc(_ *token.FileSet, f *ast.File, v versionData) (bool, error) {
 		return false, fmt.Errorf("gc.go snippet has no decls")
 	}
 	if fn := funcDecl(f, "ifaceFuncvalEnabled"); fn != nil {
-		if !hasStringLit(fn, "386") {
+		if !archGateCurrent(fn, v) {
 			replaceFuncDecl(f, "ifaceFuncvalEnabled", decls[0])
 			changed = true
 		}

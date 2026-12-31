@@ -8,8 +8,8 @@ in `itabInit`, and the patched `reflect.methodReceiver` tags the local
 entry used for reflection calls.
 
 Supported `GOARCH` values: **wasm**, **arm64**, **amd64**, **386** (any `GOOS`
-that uses that backend). Go 1.28 support is pinned to `go1.28rc1` and covers
-`GOARCH=wasm`; the separate `GOARCH=wasm32` target is outside this support.
+that uses that backend). Go 1.28 support is pinned to `go1.28rc1` and additionally
+covers `GOOS=wasip1 GOARCH=wasm32`.
 
 The tag is **explicit** (not a ToolTag). Without it, the patched compiler
 emits the same interface-call sequence as unmodified Go.
@@ -32,7 +32,7 @@ go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```shell
 iface_patch /path/to/go
 iface_patch -check /path/to/go
-cd /path/to/go/src && ./make.bash   # Windows: make.bat
+(cd /path/to/go/src && ./make.bash)   # Windows: make.bat
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 go version   # from $GOROOT
@@ -66,17 +66,18 @@ rebuilds `fmt`/`runtime` into `GOCACHE` so their interface calls unwrap.
 
 ### wasip1
 
-The host cannot run a wasip1 binary. Install [Wasmtime](https://wasmtime.dev/)
-and pass `-exec wasmtime`:
+Install [Wasmtime](https://wasmtime.dev/). For the full wasm32 suite, use Go’s
+bundled WASI runner to give the tests filesystem access:
 
 ```shell
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -tags goplus.ifacefuncval -v .
+# Go 1.28 RC1, 32-bit pointers:
+GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -tags goplus.ifacefuncval -v ./... fmt sort
 ```
 
-If you omit `-exec`, Go looks for `go_wasip1_wasm_exec` on `PATH`.
-Without a WASI runner, the test binary cannot run on the host.
+Go 1.28 RC1 supports `wasm32` only on `wasip1`. JavaScript uses `js/wasm`.
 
 ### js/wasm (Go 1.28 RC1)
 
@@ -118,8 +119,8 @@ entries preserve the stock call behavior.
 | Location | Change |
 |---|---|
 | `cmd/internal/objabi/ifacefuncval.go` | `EnableIfaceFuncval` (shared; not wasm-only) |
-| `cmd/compile`, `cmd/asm` | `-ifacefuncval` on wasm, arm64, amd64, 386 |
-| `cmd/go` | if `GOARCH` is wasm/arm64/amd64/386 and the tag is set, add `-ifacefuncval` to `forcedGcflags`/`forcedAsmflags` |
+| `cmd/compile`, `cmd/asm` | `-ifacefuncval` on the supported architectures |
+| `cmd/go` | if the target supports the patch and the tag is set, add `-ifacefuncval` to `forcedGcflags`/`forcedAsmflags` |
 | `cmd/internal/obj/wasm` | unwrap tagged entries at indirect calls and tail jumps |
 | `cmd/compile/internal/arm64` | unwrap before `CALLinter` / `CALLtailinter` (CTXT=R26, call via R20 when funcval reg is R26) |
 | `cmd/compile/internal/amd64` | unwrap before `CALLinter` / `CALLtailinter` (CTXT=DX, call via R12) |
@@ -134,9 +135,13 @@ entries preserve the stock call behavior.
 The Go 1.28 RC1 patch preserves Go’s `funcHandle` conversion for ordinary
 method entries in `itabInit` and `methodReceiver`.
 
-A tagged `itab.Fun` is `makeFuncImpl* | 1`. Code PCs and heap pointers are
+On wasm, arm64, amd64 and 386, a tagged `itab.Fun` is `makeFuncImpl* | 1`. Code PCs and heap pointers are
 even, so bit 0 is free. The unwrap sets CTXT to the untagged pointer and
 calls the first word (`makeFuncStub`).
+
+On wasm32, ordinary function handles can be odd. Bit 31 marks a closure,
+and the lower 31 bits store its aligned address shifted right by one.
+The indirect call restores the address and loads the 32-bit handle from its first word.
 
 ## `_data/`
 

@@ -1,4 +1,4 @@
-//go:build !wasm || llgo
+//go:build !wasm
 
 package icall
 

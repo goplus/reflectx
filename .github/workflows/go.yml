@@ -82,6 +82,10 @@ jobs:
     - name: Test-wasip1
       run: GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v .
 
+    - name: Test-wasip1-wasm32
+      if: ${{ matrix.go-version == '1.28.0-rc.1' }}
+      run: GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_wasm_exec" -v ./...
+
   Test-Wasm-IfaceFuncval:
     strategy:
       matrix:
@@ -132,6 +136,13 @@ jobs:
         GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v -tags goplus.ifacefuncval .
         # Skip Examples: bare wasmtime has no /tmp preopen (Example stdout files fail).
         GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -v -tags goplus.ifacefuncval -run '^Test' fmt sort
+
+    - name: Test-wasip1-wasm32-ifacefuncval
+      if: ${{ matrix.go-tag == 'go1.28rc1' }}
+      run: |
+        export GOROOT="$HOME/${{ matrix.go-tag }}"
+        export PATH="$GOROOT/bin:$PATH"
+        GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -v -tags goplus.ifacefuncval ./... fmt sort
 
     - name: Test-js-wasm-ifacefuncval
       if: ${{ matrix.go-tag == 'go1.28rc1' }}

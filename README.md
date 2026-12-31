@@ -19,7 +19,14 @@ Golang reflect package hack tools
 - macOS
 - Linux
 - Windows
-- WebAssembly
+- WebAssembly: `wasip1/wasm`, `js/wasm`, and `wasip1/wasm32` (Go 1.28 RC1).
+
+To test the default `icall` path on `wasip1/wasm32`, select the stock Go 1.28 RC1
+toolchain, install [Wasmtime](https://wasmtime.dev/), and run from the repository root:
+
+```shell
+GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_wasm_exec" ./...
+```
 
 ### Go ABI
 
@@ -82,12 +89,12 @@ Writes `icall1024.go` plus the matching `*_regabi*.go` and architecture `.s` fil
 Alternative to icall: methods share `makeFuncStub` instead of an icall
 stub table. reflectx stores an untagged `*makeFuncImpl` in `addReflectOff`
 and sets `tflagIfaceFuncval` (`1<<6`). A patched runtime tags `itab.Fun`
-(`makeFuncImpl*|1`) so interface calls unwrap.
+so interface calls recover the closure.
 
 Requires a patched **Go 1.25.x, 1.26.x, 1.27.x, or 1.28 RC1** and the
 explicit `goplus.ifacefuncval` tag. The Go 1.28 patch matches `go1.28rc1`
 exactly. Supported `GOARCH` values are `wasm`, `arm64`, `amd64`, and `386`.
-The separate `wasm32` target is outside this support.
+Go 1.28 RC1 additionally supports `GOOS=wasip1 GOARCH=wasm32`.
 
 Install `iface_patch`:
 
@@ -97,11 +104,12 @@ go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```shell
 iface_patch /path/to/go
 iface_patch -check /path/to/go
-cd /path/to/go/src && ./make.bash
+(cd /path/to/go/src && ./make.bash)
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 go test -tags goplus.ifacefuncval .
 # wasip1: GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -tags goplus.ifacefuncval .
+# Go 1.28 RC1: GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -tags goplus.ifacefuncval ./... fmt sort
 ```
 
 Without the tag, a patched compiler matches official gc. An unpatched

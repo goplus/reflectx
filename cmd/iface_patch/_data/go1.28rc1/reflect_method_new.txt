@@ -1,7 +1,11 @@
 		ifn := textOffFor(v.typ(), m.Ifn)
 		fnWord := uintptr(ifn)
 		if v.typ().TFlag&(1<<6) != 0 { // reflectx tflagIfaceFuncval
-			fnWord |= 1
+			if goarch.IsWasm32 != 0 {
+				fnWord = 1<<31 | fnWord>>1
+			} else {
+				fnWord |= 1
+			}
 		} else {
 			fnWord = funcHandle(fnWord)
 		}

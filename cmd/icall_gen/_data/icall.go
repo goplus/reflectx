@@ -11,6 +11,7 @@ package pkgname
 
 import (
 	"reflect"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -110,6 +111,10 @@ func i_x(index int, ptr unsafe.Pointer, p unsafe.Pointer) {
 		if !info.Pointer || info.Indirect {
 			receiver = receiver.Elem()
 		}
+	}
+	if runtime.GOARCH == "wasm32" {
+		icall.CallWasm32(info, receiver, p)
+		return
 	}
 	inCount := info.Func.Type().NumIn()
 	in := make([]reflect.Value, inCount)

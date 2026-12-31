@@ -14,7 +14,7 @@ tag 必须 **显式指定**（不是 ToolTag）。不加 tag 时，打过补丁�
 reflectx **不会**检查编译器会不会 unwrap tagged ifn。官方 gc 带上这个 tag
 仍能编译；接口方法调用会在运行时崩溃（`uninitialized element` / 非法 PC）。
 
-Go 1.28 支持仅匹配 `go1.28rc1`，覆盖 `GOARCH=wasm`；独立的 `GOARCH=wasm32` 目标不在支持范围内。
+Go 1.28 补丁精确匹配 `go1.28rc1`，另外支持 `GOOS=wasip1 GOARCH=wasm32`。
 
 ## 打补丁并重编
 
@@ -30,7 +30,7 @@ go install github.com/goplus/reflectx/cmd/iface_patch@latest
 ```shell
 iface_patch /path/to/go
 iface_patch -check /path/to/go
-cd /path/to/go/src && ./make.bash   # Windows: make.bat
+(cd /path/to/go/src && ./make.bash)   # Windows: make.bat
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 go version   # 来自 $GOROOT
@@ -62,17 +62,17 @@ go test -tags goplus.ifacefuncval -v .
 
 ### wasip1
 
-本机跑不了 wasip1 二进制。先安装 [Wasmtime](https://wasmtime.dev/)，并加上
-`-exec wasmtime`：
+先安装 [Wasmtime](https://wasmtime.dev/)。wasm32 全量测试使用 Go 自带的 WASI 启动器，以便测试可以访问文件系统：
 
 ```shell
 export GOROOT=/path/to/go
 export PATH="$GOROOT/bin:$PATH"
 GOOS=wasip1 GOARCH=wasm go test -exec wasmtime -tags goplus.ifacefuncval -v .
+# Go 1.28 RC1，32 位指针：
+GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -tags goplus.ifacefuncval -v ./... fmt sort
 ```
 
-省略 `-exec` 时，Go 会在 `PATH` 中查找 `go_wasip1_wasm_exec`。
-本机需要 WASI 运行器才能执行测试二进制。
+Go 1.28 RC1 的 `wasm32` 仅支持 `wasip1`；JavaScript 环境使用 `js/wasm`。
 
 ### js/wasm（Go 1.28 RC1）
 
@@ -113,8 +113,8 @@ export GOFLAGS='-tags=netgo,goplus.ifacefuncval'
 | 位置 | 改动 |
 |---|---|
 | `cmd/internal/objabi/ifacefuncval.go` | `EnableIfaceFuncval`（共用，不是 wasm 专用） |
-| `cmd/compile`、`cmd/asm` | wasm/arm64/amd64/386 上接受 `-ifacefuncval` |
-| `cmd/go` | `GOARCH` 为 wasm/arm64/amd64/386 且带 tag 时，把 `-ifacefuncval` 加进 `forcedGcflags`/`forcedAsmflags` |
+| `cmd/compile`、`cmd/asm` | 在支持的架构上接受 `-ifacefuncval` |
+| `cmd/go` | 目标支持此补丁且带 tag 时，把 `-ifacefuncval` 加进 `forcedGcflags`/`forcedAsmflags` |
 | `cmd/internal/obj/wasm` | 在间接调用和尾跳转时解包已标记的入口 |
 | `cmd/compile/internal/arm64` | `CALLinter` / `CALLtailinter` 前 unwrap（CTXT=R26，funcval 寄存器为 R26 时经 R20 调用） |
 | `cmd/compile/internal/amd64` | `CALLinter` / `CALLtailinter` 前 unwrap（CTXT=DX，经 R12 调用） |
@@ -129,8 +129,11 @@ export GOFLAGS='-tags=netgo,goplus.ifacefuncval'
 Go 1.28 RC1 的补丁在 `itabInit` 和 `methodReceiver` 中保留普通方法入口
 原有的 `funcHandle` 转换。
 
-打标的 `itab.Fun` 是 `makeFuncImpl* | 1`。代码 PC 和堆指针都是偶数，bit0 空闲。
+wasm、arm64、amd64、386 上打标的 `itab.Fun` 是 `makeFuncImpl* | 1`。代码 PC 和堆指针都是偶数，bit0 空闲。
 unwrap 把 CTXT 设成去掉标记的指针，并调用第一字（`makeFuncStub`）。
+
+wasm32 的普通函数句柄可以是奇数。补丁用第 31 位标记闭包，低 31 位保存右移一位的闭包地址。
+间接调用时，先还原对齐的地址，再从首字读取 32 位函数句柄。
 
 ## `_data/`
 

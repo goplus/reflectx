@@ -1,5 +1,3 @@
-//go:build wasm && !llgo
-
 package icall
 
 import (
