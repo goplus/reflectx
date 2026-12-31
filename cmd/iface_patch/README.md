@@ -79,9 +79,9 @@ GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -
 
 Go 1.28 RC1 supports `wasm32` only on `wasip1`. JavaScript uses `js/wasm`.
 
-### js/wasm (Go 1.28 RC1)
+### js/wasm
 
-With Node.js on `PATH`, use the rebuilt toolchain’s JavaScript runner:
+CI tests this command with Go 1.28 RC1. With Node.js on `PATH`, use the rebuilt toolchain’s JavaScript runner:
 
 ```shell
 export GOROOT=/path/to/go
@@ -130,7 +130,7 @@ entries preserve the stock call behavior.
 | `runtime/asm_386.s` | unwrap in `CALLFN` before `CALL AX` |
 | `runtime/iface.go` | `itabInit` tags `Fun` when type tflag bit 6 (`tflagIfaceFuncval`) is set |
 | `runtime/iface_funcval.go` | `itabFuncval` helper |
-| `reflect/value.go` | `methodReceiver` tags Ifn when tflag bit 6 is set |
+| `reflect/value.go` | `methodReceiver` tags its local method entry for reflection calls when `tflagIfaceFuncval` is set |
 
 The Go 1.28 RC1 patch preserves Go’s `funcHandle` conversion for ordinary
 method entries in `itabInit` and `methodReceiver`.
@@ -150,7 +150,7 @@ Matching uses `VERSION` as the directory name:
 1. Exact `_data/<VERSION>/` if that directory exists
 2. Else `_data/go1.N/` (`go1.25.14` → `go1.25`)
 
-Current series dirs and the trees they were taken from:
+Patch directories and their source Go versions:
 
 | Dir | Source |
 |---|---|

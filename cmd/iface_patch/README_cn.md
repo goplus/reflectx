@@ -74,9 +74,9 @@ GOOS=wasip1 GOARCH=wasm32 go test -exec "$GOROOT/lib/wasm/go_wasip1_wasm_exec" -
 
 Go 1.28 RC1 的 `wasm32` 仅支持 `wasip1`；JavaScript 环境使用 `js/wasm`。
 
-### js/wasm（Go 1.28 RC1）
+### js/wasm
 
-将 Node.js 加入 `PATH`，并使用重新构建的工具链自带的 JavaScript 启动器：
+CI 使用 Go 1.28 RC1 验证以下命令。将 Node.js 加入 `PATH`，并使用重新构建的工具链自带的 JavaScript 启动器：
 
 ```shell
 export GOROOT=/path/to/go
@@ -124,7 +124,7 @@ export GOFLAGS='-tags=netgo,goplus.ifacefuncval'
 | `runtime/asm_386.s` | `CALLFN` 里 `CALL AX` 前 unwrap |
 | `runtime/iface.go` | `itabInit` 在类型 tflag bit 6（`tflagIfaceFuncval`）置位时给 `Fun` 打 tag |
 | `runtime/iface_funcval.go` | `itabFuncval` 辅助函数 |
-| `reflect/value.go` | `methodReceiver` 在 tflag bit 6 置位时给 Ifn 打 tag |
+| `reflect/value.go` | `methodReceiver` 在 `tflagIfaceFuncval` 置位时标记反射调用使用的局部方法入口 |
 
 Go 1.28 RC1 的补丁在 `itabInit` 和 `methodReceiver` 中保留普通方法入口
 原有的 `funcHandle` 转换。
@@ -142,7 +142,7 @@ wasm32 的普通函数句柄可以是奇数。补丁用第 31 位标记闭包，
 1. 若存在精确目录 `_data/<VERSION>/`，用它
 2. 否则用 `_data/go1.N/`（`go1.25.14` → `go1.25`）
 
-当前系列目录及对应源码树：
+补丁目录及对应的 Go 源码版本：
 
 | 目录 | 来源 |
 |---|---|
