@@ -103,15 +103,26 @@ jobs:
     - name: Test iface_patch
       run: go test -v ./cmd/iface_patch
 
+    - name: Cache patched Go toolchain
+      id: patched-go
+      uses: actions/cache@v5
+      with:
+        path: ~/${{ matrix.go-tag }}
+        key: iface-patched-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.go-tag }}-${{ hashFiles('cmd/iface_patch/*.go', 'cmd/iface_patch/_data/**', 'go.mod') }}
+
     - name: Clone Go ${{ matrix.go-tag }}
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"
 
     - name: Patch Go
-      run: |
-        go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
-        go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
+      if: steps.patched-go.outputs.cache-hit != 'true'
+      run: go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
+
+    - name: Check Go patch
+      run: go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
 
     - name: Rebuild Go
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: cd "$HOME/${{ matrix.go-tag }}/src" && ./make.bash
 
     - name: Test-wasip1-ifacefuncval
@@ -146,15 +157,26 @@ jobs:
     - name: Test iface_patch
       run: go test -v ./cmd/iface_patch
 
+    - name: Cache patched Go toolchain
+      id: patched-go
+      uses: actions/cache@v5
+      with:
+        path: ~/${{ matrix.go-tag }}
+        key: iface-patched-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.go-tag }}-${{ hashFiles('cmd/iface_patch/*.go', 'cmd/iface_patch/_data/**', 'go.mod') }}
+
     - name: Clone Go ${{ matrix.go-tag }}
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: git clone --depth 1 --branch ${{ matrix.go-tag }} https://github.com/golang/go.git "$HOME/${{ matrix.go-tag }}"
 
     - name: Patch Go
-      run: |
-        go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
-        go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
+      if: steps.patched-go.outputs.cache-hit != 'true'
+      run: go run ./cmd/iface_patch "$HOME/${{ matrix.go-tag }}"
+
+    - name: Check Go patch
+      run: go run ./cmd/iface_patch -check "$HOME/${{ matrix.go-tag }}"
 
     - name: Rebuild Go
+      if: steps.patched-go.outputs.cache-hit != 'true'
       run: cd "$HOME/${{ matrix.go-tag }}/src" && ./make.bash
 
     - name: Test ifacefuncval
