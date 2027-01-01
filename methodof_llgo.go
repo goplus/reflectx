@@ -11,6 +11,10 @@ var globalMethodCache = make(map[int]*ifnValue)
 type ifnValue struct{ method, pmethod method }
 
 func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods bool) error {
+	return ctx.installMethods(typ, methods, sortMethods, nil)
+}
+
+func (ctx *Context) installMethods(typ reflect.Type, methods []Method, sortMethods bool, binds []MethodBind) error {
 	ptyp, ms, pms, _, err := setupMethodTables(typ, methods, sortMethods)
 	if err != nil {
 		return err
@@ -33,9 +37,14 @@ func (ctx *Context) setMethodSet(typ reflect.Type, methods []Method, sortMethods
 				cache[m.FuncId] = entry
 			}
 		}
-		pms[i] = entry.pmethod
+		// FuncId shares the fallback, never a binding for another owner.
+		installed := *entry
+		if binds != nil {
+			bindInterfaceMethod(typ, direct, m, binds[i], &installed)
+		}
+		pms[i] = installed.pmethod
 		if !m.Pointer {
-			ms[index] = entry.method
+			ms[index] = installed.method
 			index++
 		}
 	}

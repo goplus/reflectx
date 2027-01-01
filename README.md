@@ -57,6 +57,32 @@ GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_was
 
 * reflectx.StructToMethodSet
 
+### Optional method bindings
+
+`reflectx.SupportMethodBind` is a compile-time constant. Native LLGo can
+reuse a compatible compiled interface entry or register a typed function.
+Keep `Method.Func` for reflection and fallback. For example, given a sorted
+method list with a promoted `(*bytes.Buffer).Read` at `readIndex`:
+
+```go
+if reflectx.SupportMethodBind {
+    binds := make([]reflectx.MethodBind, len(methods))
+    binds[readIndex] = reflectx.MethodBind{
+        Receiver: reflect.TypeOf((*bytes.Buffer)(nil)),
+        Index:    []int{0}, // embedded bytes.Buffer field
+        Indirect: true,
+    }
+    return ctx.SetRawMethodsEx(typ, methods, binds)
+}
+return ctx.SetRawMethods(typ, methods)
+```
+
+For `go/types.Selection`, omit the final method index from `Index`. Supply
+only bindings equivalent to the callback. Leave overrides and interpreted
+methods unbound. `MethodBind.Func` optionally supplies a typed function with
+the declared receiver as its first argument. A zero binding, a nil bindings
+slice, or an unsupported receiver layout uses the existing callback path.
+
 ### Interface
 * reflectx.InterfaceOf
 * reflectx.NamedInterfaceOf
