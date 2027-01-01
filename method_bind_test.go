@@ -146,6 +146,33 @@ func TestMethodBindErrors(t *testing.T) {
 	}
 }
 
+func TestMethodBindTypeMismatch(t *testing.T) {
+	ctx := NewContext()
+	defer ctx.Reset()
+	embedded := reflect.TypeOf(BindNilInner{})
+	typ := ctx.NewMethodSet(ctx.NamedStructOf("test", "Mismatch", []reflect.StructField{
+		{Name: "BindNilInner", Type: embedded, Anonymous: true},
+	}), 1, 1)
+	m := MakeMethod("Read", "", false, reflect.TypeOf((func(int) int)(nil)), func([]reflect.Value) []reflect.Value {
+		return []reflect.Value{reflect.ValueOf(1)}
+	})
+	for _, tc := range []struct {
+		name string
+		bind MethodBind
+		want string
+	}{
+		{"Receiver", MethodBind{Receiver: reflect.TypeOf(bindBox{}), Index: []int{0}}, "reflectx: receiver mismatch for Read"},
+		{"Parameter", MethodBind{Receiver: embedded, Func: reflect.ValueOf(func(BindNilInner, string) int { return 0 })}, "reflectx: invalid function for Read"},
+		{"Result", MethodBind{Receiver: embedded, Func: reflect.ValueOf(func(BindNilInner, int) string { return "" })}, "reflectx: invalid function for Read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ctx.SetRawMethodsEx(typ, []Method{m}, []MethodBind{tc.bind}); err == nil || err.Error() != tc.want {
+				t.Fatalf("SetRawMethodsEx error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // A cached fallback may be reused by an owner with no binding hint.
 func TestMethodBindLocalCache(t *testing.T) {
 	ctx := NewContext()

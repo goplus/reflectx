@@ -42,6 +42,8 @@ func bindMethodEntries(typ reflect.Type, direct bool, m Method, b MethodBind, en
 		return
 	}
 	ifnOK := ptr || (!b.Indirect && direct == totype(src).IsDirectIface())
+	// For a value method, the *Owner wrapper still dereferences and checks
+	// the pointer before calling the method.
 	dst := &entry.method
 	if ptr {
 		dst = &entry.pmethod
