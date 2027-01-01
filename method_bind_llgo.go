@@ -2,13 +2,10 @@
 
 package reflectx
 
-import (
-	"reflect"
-	"runtime"
-)
+import "reflect"
 
 // SupportMethodBind reports whether this build can optimize method bindings.
-const SupportMethodBind = runtime.GOARCH != "wasm" && runtime.GOARCH != "wasm32"
+const SupportMethodBind = true
 
 func (ctx *Context) bindRawMethods(typ reflect.Type, methods []Method, binds []MethodBind) error {
 	return ctx.installMethods(typ, methods, false, binds)

@@ -59,12 +59,12 @@ GOOS=wasip1 GOARCH=wasm32 go test -exec "$(go env GOROOT)/lib/wasm/go_wasip1_was
 
 ### Optional method bindings
 
-`reflectx.SupportMethodBind` is a compile-time constant. Native LLGo can
-reuse compatible compiled entries or register a typed function. Interface
-calls and reflective method expressions are checked separately. Always supply
-`Method.Func` for fallback. For example, given a sorted method list with a
-direct method equivalent to `(*bytes.Buffer).Read` at `readIndex` and a
-receiver of compatible layout:
+`reflectx.SupportMethodBind` is a compile-time constant. LLGo, including
+Wasm builds, can reuse compatible compiled entries or register a typed
+function. Interface calls and reflective method expressions are checked
+separately. Always supply `Method.Func` for fallback. For example, given a
+sorted method list with a direct method equivalent to `(*bytes.Buffer).Read`
+at `readIndex` and a receiver of compatible layout:
 
 ```go
 if reflectx.SupportMethodBind {
@@ -84,6 +84,12 @@ the declared receiver as its first argument. A zero binding, a nil bindings
 slice, or an unsupported receiver layout uses the existing callback path.
 Pointer methods promoted through embedded fields keep the callback so they
 preserve the outer receiver’s nil check.
+
+To verify LLGo Wasm method bindings with Wasmtime:
+
+```shell
+GOOS=wasip1 GOARCH=wasm llgo test -O2 -exec wasmtime -run '^TestMethodBind' .
+```
 
 ### Interface
 * reflectx.InterfaceOf
