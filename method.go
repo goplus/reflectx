@@ -44,20 +44,16 @@ func extraFieldMethod(ifield int, typ reflect.Type, skip map[string]bool) (metho
 		}
 		in, out := parserFuncIO(m.Type)
 		mtyp := reflect.FuncOf(in[1:], out, m.Type.IsVariadic())
-		var fn func(args []reflect.Value) []reflect.Value
-		if isPtr {
-			fn = func(args []reflect.Value) []reflect.Value {
+		fn := func(args []reflect.Value) []reflect.Value {
+			if isPtr {
 				args[0] = args[0].Elem().Field(ifield).Addr()
-				return m.Func.Call(args)
-			}
-		} else {
-			fn = func(args []reflect.Value) []reflect.Value {
+			} else {
 				args[0] = args[0].Field(ifield)
-				if mtyp.IsVariadic() {
-					return m.Func.CallSlice(args)
-				}
-				return m.Func.Call(args)
 			}
+			if mtyp.IsVariadic() {
+				return m.Func.CallSlice(args)
+			}
+			return m.Func.Call(args)
 		}
 		methods = append(methods, Method{
 			Name:    m.Name,
@@ -112,8 +108,11 @@ func extraInterfaceFieldMethod(ifield int, typ reflect.Type) (methods []Method) 
 			Name: m.Name,
 			Type: mtyp,
 			Func: func(args []reflect.Value) []reflect.Value {
-				var recv = args[0]
-				return recv.Field(ifield).Method(imethod).Call(args[1:])
+				fn := args[0].Field(ifield).Method(imethod)
+				if mtyp.IsVariadic() {
+					return fn.CallSlice(args[1:])
+				}
+				return fn.Call(args[1:])
 			},
 		})
 	}

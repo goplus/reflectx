@@ -953,6 +953,56 @@ func TestEmbedMethods1(t *testing.T) {
 	fnTest(t, makeDynamicPointType())
 }
 
+type VariadicSummer interface {
+	Sum(...int) int
+}
+
+type VariadicSumBase struct{ Base int }
+
+func (s *VariadicSumBase) Sum(values ...int) int {
+	sum := s.Base
+	for _, n := range values {
+		sum += n
+	}
+	return sum
+}
+
+func TestPromotedVariadicMethods(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		typ  reflect.Type
+		init func(reflect.Value)
+	}{
+		{"PointerReceiver", reflect.TypeOf(VariadicSumBase{}), func(field reflect.Value) {
+			field.Set(reflect.ValueOf(VariadicSumBase{Base: 10}))
+		}},
+		{"EmbeddedInterface", reflect.TypeOf((*VariadicSummer)(nil)).Elem(), func(field reflect.Value) {
+			field.Set(reflect.ValueOf(&VariadicSumBase{Base: 10}))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := reflectx.NewContext()
+			defer ctx.Reset()
+			typ := ctx.NamedStructOf("main", tc.name, []reflect.StructField{
+				{Name: "Pad", Type: reflect.TypeOf(0)},
+				{Name: tc.typ.Name(), Type: tc.typ, Anonymous: true},
+			})
+			recv := reflect.New(ctx.StructToMethodSet(typ))
+			tc.init(recv.Elem().Field(1))
+			sum, ok := recv.Interface().(VariadicSummer)
+			if !ok {
+				t.Fatalf("%v does not implement VariadicSummer", recv.Type())
+			}
+			if got := sum.Sum(1, 2, 3); got != 16 {
+				t.Errorf("Sum(1, 2, 3) = %d, want 16", got)
+			}
+			if got := sum.Sum(); got != 10 {
+				t.Errorf("Sum() = %d, want 10", got)
+			}
+		})
+	}
+}
+
 func TestEmbedMethods2(t *testing.T) {
 	// MyPoint2
 	typ := reflect.TypeOf((*MyPoint2)(nil)).Elem()
