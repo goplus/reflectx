@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Adapted from LLGo test/ixgo's hybrid static Read and dynamic Close.
+// Adapted from LLGo test/ixgo's hybrid Read and Close scenario.
 func TestMethodBindHybrid(t *testing.T) {
 	ctx := NewContext()
 	defer ctx.Reset()
@@ -54,7 +54,7 @@ func TestMethodBindHybrid(t *testing.T) {
 			if err := io.Closer(rc).Close(); err != nil || closed != 1 {
 				t.Fatalf("Close: %v, count %d", err, closed)
 			}
-			if (calls == 0) != (SupportMethodBind && tc.bind && !tc.pad) {
+			if calls == 0 {
 				t.Fatalf("unexpected Read callback count %d", calls)
 			}
 			before := calls
@@ -118,6 +118,11 @@ func TestMethodBindTyped(t *testing.T) {
 			if got := v.Interface().(bindReader).Read(); got != tc.want {
 				t.Fatalf("pointer Read=%d", got)
 			}
+			calls = 0
+			method, _ := MethodByName(typ, "Read")
+			if got := int(method.Func.Call([]reflect.Value{v.Elem()})[0].Int()); got != tc.want || (calls == 0) != SupportMethodBind {
+				t.Fatalf("reflect Read=%d, callbacks=%d", got, calls)
+			}
 			if got := tc.fn.Interface().(func(bindBox) int)(bindBox{&n}); got != tc.want {
 				t.Fatalf("original Read=%d", got)
 			}
@@ -165,5 +170,42 @@ func TestMethodBindLocalCache(t *testing.T) {
 		if got := reflect.Zero(typ).Interface().(bindReader).Read(); got != -1 || (calls == 0) != (SupportMethodBind && name == "Bound") {
 			t.Fatalf("%s: Read=%d, calls=%d", name, got, calls)
 		}
+	}
+}
+
+type BindNilInner struct{ N int }
+
+func (p *BindNilInner) Read() int {
+	if p == nil {
+		return -1
+	}
+	return p.N
+}
+
+func TestMethodBindEmbeddedNil(t *testing.T) {
+	ctx := NewContext()
+	defer ctx.Reset()
+	inner := reflect.TypeOf(BindNilInner{})
+	typ := ctx.NewMethodSet(ctx.NamedStructOf("test", "NilOuter", []reflect.StructField{{Name: "BindNilInner", Type: inner, Anonymous: true}}), 0, 1)
+	m := MakeMethod("Read", "", true, reflect.TypeOf((func() int)(nil)), func(a []reflect.Value) []reflect.Value {
+		return []reflect.Value{reflect.ValueOf(a[0].Elem().Field(0).Addr().Interface().(*BindNilInner).Read())}
+	})
+	if err := ctx.SetRawMethodsEx(typ, []Method{m}, []MethodBind{{Receiver: reflect.PointerTo(inner), Index: []int{0}, Indirect: true}}); err != nil {
+		t.Fatal(err)
+	}
+	nilValue := reflect.Zero(reflect.PointerTo(typ))
+	method, _ := MethodByName(nilValue.Type(), "Read")
+	for _, tc := range []struct {
+		name string
+		call func()
+	}{{"Interface", func() { nilValue.Interface().(bindReader).Read() }}, {"Reflection", func() { method.Func.Call([]reflect.Value{nilValue}) }}} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("nil outer receiver did not panic")
+				}
+			}()
+			tc.call()
+		})
 	}
 }

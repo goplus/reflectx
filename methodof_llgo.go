@@ -40,7 +40,7 @@ func (ctx *Context) installMethods(typ reflect.Type, methods []Method, sortMetho
 		// FuncId shares the fallback, never a binding for another owner.
 		installed := *entry
 		if binds != nil {
-			bindInterfaceMethod(typ, direct, m, binds[i], &installed)
+			bindMethodEntries(typ, direct, m, binds[i], &installed)
 		}
 		pms[i] = installed.pmethod
 		if !m.Pointer {

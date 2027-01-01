@@ -14,9 +14,7 @@ func (ctx *Context) bindRawMethods(typ reflect.Type, methods []Method, binds []M
 	return ctx.installMethods(typ, methods, false, binds)
 }
 
-// Keep Tfn as a MakeFunc value: rtypeMethodX uses the type-wide user-method
-// flag to interpret it. Only the interface entry can vary per method.
-func bindInterfaceMethod(typ reflect.Type, direct bool, m Method, b MethodBind, entry *ifnValue) {
+func bindMethodEntries(typ reflect.Type, direct bool, m Method, b MethodBind, entry *ifnValue) {
 	if !SupportMethodBind || b.Receiver == nil {
 		return
 	}
@@ -25,12 +23,13 @@ func bindInterfaceMethod(typ reflect.Type, direct bool, m Method, b MethodBind, 
 		return
 	}
 	src := toElem(b.Receiver)
-	if len(b.Index) == 0 {
-		if !compatibleReceiver(typ, src) {
+	embedded := len(b.Index) != 0
+	if embedded {
+		// Promoting a pointer method through an inline field must check the
+		// outer pointer, even at offset zero and for a nil-aware inner method.
+		if ptr {
 			return
 		}
-	} else {
-		// Only an inline zero-offset field has the same address as the owner.
 		t := typ
 		for _, i := range b.Index {
 			f := t.Field(i)
@@ -39,38 +38,60 @@ func bindInterfaceMethod(typ reflect.Type, direct bool, m Method, b MethodBind, 
 			}
 			t = f.Type
 		}
-	}
-	if !ptr && (direct != totype(src).IsDirectIface() || b.Indirect) {
+	} else if !compatibleReceiver(typ, src) {
 		return
 	}
-	var off textOff
+	ifnOK := ptr || (!b.Indirect && direct == totype(src).IsDirectIface())
+	dst := &entry.method
+	if ptr {
+		dst = &entry.pmethod
+	}
 	if b.Func.IsValid() {
-		// Indirect value interfaces pass *T; the supplied function expects T.
-		if !ptr && !direct {
+		// A typed function receives T; indirect interface dispatch receives *T.
+		ifnOK = ifnOK && (ptr || direct)
+		if embedded && !ifnOK {
 			return
 		}
-		off = textOff(addDynamicMethodOff(b.Func.Interface()))
-	} else {
-		if src.Kind() == reflect.Interface || isMethod(src) || isMethod(b.Receiver) || !methodIsExported(m.Name) {
-			return
-		}
-		rt := totype(b.Receiver)
-		for _, am := range rtypeMethods(rt) {
-			if am.Ifn != 0 && rtype_nameOff(rt, am.Name).Name() == m.Name && rtype_typeOff(rt, am.Mtyp) == totype(m.Type) {
-				// A static text offset is relative to its original type descriptor.
-				off = resolveReflectText(rtype_textOff(rt, am.Ifn))
-				break
+		off := textOff(addDynamicMethodOff(b.Func.Interface()))
+		if off != 0 {
+			if !embedded {
+				dst.Tfn = off
+			}
+			if ifnOK {
+				dst.Ifn = off
 			}
 		}
-	}
-	if off == 0 {
 		return
 	}
-	if ptr {
-		entry.pmethod.Ifn = off
-	} else {
-		entry.method.Ifn = off
+	if src.Kind() == reflect.Interface || isMethod(src) || isMethod(b.Receiver) || !methodIsExported(m.Name) {
+		return
 	}
+	rt := totype(b.Receiver)
+	for _, am := range rtypeMethods(rt) {
+		if rtype_nameOff(rt, am.Name).Name() != m.Name || rtype_typeOff(rt, am.Mtyp) != totype(m.Type) {
+			continue
+		}
+		if !embedded {
+			// Unlike Ifn, Tfn expects the method expression's receiver by value
+			// for value methods, regardless of how it is boxed in an interface.
+			if off := bindStaticText(rt, am.Tfn); off != 0 {
+				dst.Tfn = off
+			}
+		}
+		if ifnOK {
+			if off := bindStaticText(rt, am.Ifn); off != 0 {
+				dst.Ifn = off
+			}
+		}
+		return
+	}
+}
+
+func bindStaticText(src *rtype, off textOff) textOff {
+	if off == 0 || dynamicMethodTfn(src, off) {
+		return 0
+	}
+	return resolveReflectText(rtype_textOff(src, off))
 }
 
 // Named struct descriptors can carry different package paths even when

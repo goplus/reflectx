@@ -36,3 +36,10 @@ func rtype_typeOff(t *rtype, off typeOff) *rtype {
 func rtype_textOff(t *rtype, off textOff) unsafe.Pointer {
 	return resolveTextOff(unsafe.Pointer(t), int32(off))
 }
+
+// LLGo tags dynamic method closures in TextOff. Relative offsets can be negative.
+func dynamicMethodTfn(_ *rtype, off textOff) bool {
+	const dynMethodTag = 1 << 28
+	const otherTags = 1<<29 | 1<<30
+	return off > 0 && off&(dynMethodTag|otherTags) == dynMethodTag
+}

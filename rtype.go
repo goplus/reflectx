@@ -17,9 +17,8 @@ const (
 	// (1<<5 is TFlagDirectIface on Go 1.26+).
 	tflagIfaceFuncval tflag = 1 << 6
 	// tflagUserMethod marks types whose method set was installed by
-	// reflectx (SetMethodSet). Type.Method then sets flagIndir so
-	// MakeFunc funcvals are called correctly. Bit 7 is unused by Go's
-	// abi.TFlag.
+	// reflectx (SetMethodSet). Go backends also use it to identify
+	// dynamic Tfn entries. Bit 7 is unused by Go's abi.TFlag.
 	tflagUserMethod tflag = 1 << 7
 )
 
@@ -350,7 +349,8 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	m.Name = pname.Name()
 	m.Index = index
 	fl := flag(reflect.Func)
-	if t.TFlag&tflagUserMethod != 0 {
+	dynamic := dynamicMethodTfn(t, p.Tfn)
+	if dynamic {
 		fl |= flagIndir
 	}
 	mtyp := rtype_typeOff(t, p.Mtyp)
@@ -372,7 +372,7 @@ func rtypeMethodX(t *rtype, index int) (m reflect.Method) {
 	mt := reflect.FuncOf(in, out, ft.IsVariadic())
 	m.Type = mt
 	tfn := rtype_textOff(t, p.Tfn)
-	m.Func = toValue(Value{totype(mt), methodentry.FuncPointer(tfn, t.TFlag&tflagUserMethod != 0), fl})
+	m.Func = toValue(Value{totype(mt), methodentry.FuncPointer(tfn, dynamic), fl})
 	return m
 }
 

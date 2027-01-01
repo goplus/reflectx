@@ -7,7 +7,7 @@ import (
 
 // MethodBind describes an implementation equivalent to Method.Func. Its zero
 // value requests ordinary callback dispatch. Always provide the callback for
-// reflection and for builds or receiver layouts that cannot use the binding.
+// entry points and receiver layouts that cannot use the binding.
 type MethodBind struct {
 	Receiver reflect.Type  // Declared receiver, including * for pointer methods.
 	Index    []int         // Embedded field path, excluding the final method index.
