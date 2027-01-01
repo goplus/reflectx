@@ -108,11 +108,11 @@ func extraInterfaceFieldMethod(ifield int, typ reflect.Type) (methods []Method) 
 			Name: m.Name,
 			Type: mtyp,
 			Func: func(args []reflect.Value) []reflect.Value {
-				m := args[0].Field(ifield).Method(imethod)
+				fn := args[0].Field(ifield).Method(imethod)
 				if mtyp.IsVariadic() {
-					return m.CallSlice(args[1:])
+					return fn.CallSlice(args[1:])
 				}
-				return m.Call(args[1:])
+				return fn.Call(args[1:])
 			},
 		})
 	}
