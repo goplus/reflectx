@@ -78,3 +78,5 @@ func rtype_typeOff(t *rtype, off typeOff) *rtype {
 func rtype_textOff(t *rtype, off textOff) unsafe.Pointer {
 	return resolveTextOff(unsafe.Pointer(t), int32(off))
 }
+
+func dynamicMethodTfn(t *rtype, _ textOff) bool { return t.TFlag&tflagUserMethod != 0 }
