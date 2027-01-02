@@ -6,6 +6,9 @@ import (
 	"reflect"
 )
 
+// LLGo reserves TFlag bit 7 for NotInHeap. Use bit 6 for installed method sets.
+const tflagUserMethod tflag = 1 << 6
+
 var globalMethodCache = make(map[int]*ifnValue)
 
 type ifnValue struct{ method, pmethod method }
