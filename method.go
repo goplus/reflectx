@@ -251,7 +251,8 @@ func SetMethodSet(styp reflect.Type, methods []Method, extractStructEmbed bool) 
 //   - skips embedded struct method extraction
 //   - skips sorted order verification
 //
-// The caller must ensure that methods are sorted by Name and contain the complete method set.
+// The caller must supply a valid, complete method set sorted by Name,
+// with a non-nil function Type for each method. These preconditions are unchecked.
 func (ctx *Context) SetRawMethods(styp reflect.Type, methods []Method) error {
 	return ctx.setMethodSet(styp, methods, false)
 }

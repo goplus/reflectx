@@ -130,46 +130,125 @@ func TestMethodBindTyped(t *testing.T) {
 	}
 }
 
-func TestMethodBindErrors(t *testing.T) {
+type BindHintBox struct{ N int }
+
+func (b BindHintBox) Read() int { return b.N }
+
+type mismatchedBindBox BindHintBox
+
+func (mismatchedBindBox) Other() int { return 99 }
+
+func TestMethodBindInvalidHints(t *testing.T) {
 	ctx := NewContext()
 	defer ctx.Reset()
-	src := reflect.TypeOf(bindBox{})
-	typ := ctx.NewMethodSet(NamedTypeOf("test", "Invalid", src), 1, 1)
-	ms := []Method{MakeMethod("Read", "", false, reflect.TypeOf((func() int)(nil)), func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.ValueOf(1)} })}
-	for i, b := range [][]MethodBind{{}, {{Receiver: src, Index: []int{2}}}, {{Receiver: src, Func: reflect.ValueOf(func() {})}}, {{Func: reflect.ValueOf(bindRead)}}} {
-		if err := ctx.SetRawMethodsEx(typ, ms, b); err == nil {
-			t.Errorf("case %d: expected error", i)
-		}
+	box := reflect.TypeOf(BindHintBox{})
+	for _, tc := range []struct {
+		name        string
+		bind        MethodBind
+		wrongLength bool
+	}{
+		{name: "Length", wrongLength: true},
+		{name: "Path", bind: MethodBind{Receiver: box, Index: []int{2}}},
+		{name: "Receiver", bind: MethodBind{Receiver: reflect.TypeOf(mismatchedBindBox{}), Index: []int{0}}},
+		{name: "Incomplete", bind: MethodBind{Func: reflect.ValueOf(BindHintBox.Read)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			typ := ctx.NewMethodSet(ctx.NamedStructOf("test", tc.name, []reflect.StructField{
+				{Name: "BindHintBox", Type: box, Anonymous: true},
+			}), 2, 2)
+			calls := 0
+			sig := reflect.TypeOf((func() int)(nil))
+			methods := []Method{
+				MakeMethod("Other", "", false, sig, func([]reflect.Value) []reflect.Value {
+					return []reflect.Value{reflect.ValueOf(7)}
+				}),
+				MakeMethod("Read", "", false, sig, func(a []reflect.Value) []reflect.Value {
+					calls++
+					return []reflect.Value{reflect.ValueOf(int(a[0].Field(0).Field(0).Int()))}
+				}),
+			}
+			if validMethodBind(typ, methods[0], tc.bind) {
+				t.Fatal("invalid hint accepted")
+			}
+			binds := []MethodBind{tc.bind, {Receiver: box, Index: []int{0}}}
+			if tc.wrongLength {
+				binds = append(binds, MethodBind{})
+			}
+			if err := ctx.SetRawMethodsEx(typ, methods, binds); err != nil {
+				t.Fatal(err)
+			}
+			v := reflect.New(typ).Elem()
+			v.Field(0).Field(0).SetInt(42)
+			if got := v.Interface().(interface{ Other() int }).Other(); got != 7 {
+				t.Fatalf("Other = %d, want 7", got)
+			}
+			if got := v.Interface().(bindReader).Read(); got != 42 || (calls == 0) != (SupportMethodBind && !tc.wrongLength) {
+				t.Fatalf("Read = %d, callbacks = %d", got, calls)
+			}
+		})
 	}
-	if err := ctx.SetRawMethodsEx(typ, ms, []MethodBind{{}}); err != nil {
+}
+
+func TestMethodBindInvalidSignature(t *testing.T) {
+	ctx := NewContext()
+	defer ctx.Reset()
+	type result int
+	src := reflect.TypeOf(bindBox{})
+	sig := reflect.TypeOf((func(int) int)(nil))
+	for _, tc := range []struct {
+		name string
+		fn   reflect.Value
+	}{
+		{"Parameter", reflect.ValueOf(func(bindBox, uint) int { return 99 })},
+		{"Result", reflect.ValueOf(func(bindBox, int) result { return 99 })},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			typ := ctx.NewMethodSet(NamedTypeOf("test", tc.name, src), 1, 1)
+			m := MakeMethod("Read", "", false, sig, func(a []reflect.Value) []reflect.Value {
+				return []reflect.Value{reflect.ValueOf(int(a[1].Int()) + 1)}
+			})
+			hint := MethodBind{Receiver: src, Func: tc.fn}
+			if validMethodBind(typ, m, hint) {
+				t.Fatal("accepted incompatible signature")
+			}
+			if err := ctx.SetRawMethodsEx(typ, []Method{m}, []MethodBind{hint}); err != nil {
+				t.Fatal(err)
+			}
+			if got := reflect.Zero(typ).Interface().(interface{ Read(int) int }).Read(41); got != 42 {
+				t.Fatalf("Read = %d, want 42", got)
+			}
+		})
+	}
+}
+
+func TestRawMethodNilCallback(t *testing.T) {
+	ctx := NewContext()
+	defer ctx.Reset()
+	m := MakeMethod("Read", "", false, reflect.TypeOf((func() int)(nil)), nil)
+	methods := []Method{m}
+	typ := ctx.NewMethodSet(NamedTypeOf("test", "NilCallback", reflect.TypeOf(struct{}{})), 1, 1)
+	if err := ctx.SetRawMethods(typ, methods); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.SetRawMethodsEx(typ, methods, []MethodBind{{Receiver: typ}}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestMethodBindTypeMismatch(t *testing.T) {
+func TestMethodBindRegistrationError(t *testing.T) {
 	ctx := NewContext()
 	defer ctx.Reset()
-	embedded := reflect.TypeOf(BindNilInner{})
-	typ := ctx.NewMethodSet(ctx.NamedStructOf("test", "Mismatch", []reflect.StructField{
-		{Name: "BindNilInner", Type: embedded, Anonymous: true},
-	}), 1, 1)
-	m := MakeMethod("Read", "", false, reflect.TypeOf((func(int) int)(nil)), func([]reflect.Value) []reflect.Value {
+	m := MakeMethod("Read", "", false, reflect.TypeOf((func() int)(nil)), func([]reflect.Value) []reflect.Value {
 		return []reflect.Value{reflect.ValueOf(1)}
 	})
-	for _, tc := range []struct {
-		name string
-		bind MethodBind
-		want string
-	}{
-		{"Receiver", MethodBind{Receiver: reflect.TypeOf(bindBox{}), Index: []int{0}}, "reflectx: receiver mismatch for Read"},
-		{"Parameter", MethodBind{Receiver: embedded, Func: reflect.ValueOf(func(BindNilInner, string) int { return 0 })}, "reflectx: invalid function for Read"},
-		{"Result", MethodBind{Receiver: embedded, Func: reflect.ValueOf(func(BindNilInner, int) string { return "" })}, "reflectx: invalid function for Read"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := ctx.SetRawMethodsEx(typ, []Method{m}, []MethodBind{tc.bind}); err == nil || err.Error() != tc.want {
-				t.Fatalf("SetRawMethodsEx error = %v, want %q", err, tc.want)
-			}
-		})
+	typ := ctx.NewMethodSet(NamedTypeOf("test", "NoCapacity", reflect.TypeOf(struct{}{})), 0, 0)
+	methods := []Method{m}
+	want := ctx.SetRawMethods(typ, methods)
+	if want == nil {
+		t.Fatal("expected a method registration error")
+	}
+	if got := ctx.SetRawMethodsEx(typ, methods, []MethodBind{{Index: []int{2}}}); got == nil || got.Error() != want.Error() {
+		t.Fatalf("SetRawMethodsEx error = %v, want %v", got, want)
 	}
 }
 
