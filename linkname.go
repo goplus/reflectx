@@ -79,4 +79,7 @@ func rtype_textOff(t *rtype, off textOff) unsafe.Pointer {
 	return resolveTextOff(unsafe.Pointer(t), int32(off))
 }
 
+// Go uses bit 7 to mark installed method sets and their dynamic Tfn entries.
+const tflagUserMethod tflag = 1 << 7
+
 func dynamicMethodTfn(t *rtype, _ textOff) bool { return t.TFlag&tflagUserMethod != 0 }
