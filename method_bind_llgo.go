@@ -7,12 +7,15 @@ import "reflect"
 // SupportMethodBind reports whether this build can optimize method bindings.
 const SupportMethodBind = true
 
-func (ctx *Context) bindRawMethods(typ reflect.Type, methods []Method, binds []MethodBind) error {
+func (ctx *Context) setRawMethods(typ reflect.Type, methods []Method, binds []MethodBind) error {
+	if len(binds) != len(methods) {
+		binds = nil
+	}
 	return ctx.installMethods(typ, methods, false, binds)
 }
 
 func bindMethodEntries(typ reflect.Type, direct bool, m Method, b MethodBind, entry *ifnValue) {
-	if !SupportMethodBind || b.Receiver == nil {
+	if !validMethodBind(typ, m, b) {
 		return
 	}
 	ptr := b.Receiver.Kind() == reflect.Ptr
